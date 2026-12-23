@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, clipboard } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -6,11 +6,11 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { spawn, execFile } = require("node:child_process");
 
+const GITHUB_REPO = "m137418529630mmmm-glitch/MediaLab-Premiere-AI";
 let mainWindow = null;
 let mcpProc = null;
 let tunnelProc = null;
 let currentTunnelToken = "";
-const exportJobs = new Map();
 
 function getResourcesRoot() {
   return app.isPackaged ? process.resourcesPath : path.resolve(__dirname, "..");
@@ -32,9 +32,7 @@ function runCmd(cmd, args) {
 async function findInSystemPath(exeName) {
   if (process.platform !== "win32") return "";
   const res = await runCmd("where.exe", [exeName]);
-  if (res.ok && res.stdout.trim()) {
-    return res.stdout.trim().split(/\r?\n/)[0].trim();
-  }
+  if (res.ok && res.stdout.trim()) return res.stdout.trim().split(/\r?\n/)[0].trim();
   return "";
 }
 
@@ -62,27 +60,19 @@ async function resolveSmartTools() {
   const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
   const extensionSrc = path.join(root, "extension");
   const extensionDest = path.join(appData, "Adobe", "CEP", "extensions", "com.medialab.premiere.ai");
+  const bridgeDataDir = path.join(appData, "MediaLab-Premiere-AI");
   const mcpDir = path.join(root, "mcp-server");
   const serverMjs = path.join(mcpDir, "server.mjs");
-  const transitionsOutDir = path.join(app.getPath("documents"), "MediaLab-Transitions");
   const configOutDir = path.join(app.getPath("documents"), "MediaLab-AI-Studio");
 
   return {
-    root,
-    privateRt,
-    ffmpeg: ffmpeg || "ffmpeg",
-    ffmpegSource,
-    node: node || "node",
-    nodeSource,
-    cloudflared: cloudflared || "cloudflared",
-    cloudflaredSource,
-    extensionSrc,
-    extensionDest,
-    mcpDir,
-    serverMjs,
+    root, privateRt, bridgeDataDir,
+    ffmpeg: ffmpeg || "ffmpeg", ffmpegSource,
+    node: node || "node", nodeSource,
+    cloudflared: cloudflared || "cloudflared", cloudflaredSource,
+    extensionSrc, extensionDest, mcpDir, serverMjs,
     mcpSdkReady: fs.existsSync(path.join(mcpDir, "node_modules", "@modelcontextprotocol", "sdk")),
     whisperReady: fs.existsSync(path.join(mcpDir, "node_modules", "@xenova", "transformers")),
-    transitionsOutDir,
     configOutDir,
   };
 }
@@ -91,15 +81,7 @@ async function enableCepDebugMode() {
   if (process.platform !== "win32") return { ok: true, skipped: true };
   for (const v of ["9", "10", "11", "12", "13", "14"]) {
     await runCmd("reg.exe", [
-      "add",
-      `HKCU\\Software\\Adobe\\CSXS.${v}`,
-      "/v",
-      "PlayerDebugMode",
-      "/t",
-      "REG_SZ",
-      "/d",
-      "1",
-      "/f",
+      "add", `HKCU\\Software\\Adobe\\CSXS.${v}`, "/v", "PlayerDebugMode", "/t", "REG_SZ", "/d", "1", "/f",
     ]);
   }
   return { ok: true };
@@ -128,6 +110,8 @@ function sendUpdateStatus(payload) {
 }
 
 function setupAutoUpdater() {
+  // Differential (.blockmap) delta download: downloads ONLY changed bytes, not the entire EXE!
+  autoUpdater.disableDifferentialDownload = false;
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
@@ -138,7 +122,7 @@ function setupAutoUpdater() {
     sendUpdateStatus({
       state: "available",
       version: info.version,
-      message: `يتوفر تحديث جديد (الإصدار v${info.version}) — جاري التحميل تلقائياً...`,
+      message: `يتوفر تحديث جديد (v${info.version}) — جاري تحميل الأجزاء المتغيرة فقط (Delta)...`,
     });
   });
   autoUpdater.on("update-not-available", (info) => {
@@ -150,10 +134,12 @@ function setupAutoUpdater() {
   });
   autoUpdater.on("download-progress", (progress) => {
     const pct = Math.round(progress.percent || 0);
+    const mbDone = ((progress.transferred || 0) / (1024 * 1024)).toFixed(1);
+    const mbTot = ((progress.total || 0) / (1024 * 1024)).toFixed(1);
     sendUpdateStatus({
       state: "downloading",
       percent: pct,
-      message: `جاري تحميل التحديث الجديد... ${pct}%`,
+      message: `جاري تحميل التحديث (الأجزاء الجديدة فقط)... ${pct}% (${mbDone}/${mbTot} MB)`,
     });
   });
   autoUpdater.on("update-downloaded", (info) => {
@@ -173,18 +159,18 @@ function setupAutoUpdater() {
   if (app.isPackaged) {
     setTimeout(() => {
       autoUpdater.checkForUpdates().catch(() => {});
-    }, 3000);
+    }, 2500);
   }
 }
 
 function createWindow() {
-  const iconPath = path.join(__dirname, "..", "extension", "client", "assets", "favicon.png");
+  const iconPath = path.join(__dirname, "mp-icon.png");
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 820,
-    minWidth: 960,
-    minHeight: 680,
-    title: `MediaLab AI Studio v${app.getVersion()} — التحكم الشامل وبرنامج الانتقالات`,
+    width: 1080,
+    height: 740,
+    minWidth: 880,
+    minHeight: 620,
+    title: `MediaLab AI Studio v${app.getVersion()}`,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor: "#0b0f17",
     autoHideMenuBar: true,
@@ -195,7 +181,10 @@ function createWindow() {
     },
   });
 
-  mainWindow.loadFile(path.join(__dirname, "index.html"));
+  const openUpdates = process.argv.includes("--updates");
+  mainWindow.loadFile(path.join(__dirname, "index.html"), {
+    hash: openUpdates ? "updates" : "",
+  });
 }
 
 function stopTunnelProcesses() {
@@ -206,10 +195,7 @@ function stopTunnelProcesses() {
 app.whenReady().then(() => {
   createWindow();
   setupAutoUpdater();
-
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
+  app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
 app.on("before-quit", () => stopTunnelProcesses());
@@ -235,16 +221,13 @@ ipcMain.handle("get-status", async () => {
     mcpSdkReady: p.mcpSdkReady,
     whisperReady: p.whisperReady,
     extensionDest: p.extensionDest,
-    transitionsOutDir: p.transitionsOutDir,
     serverMjs: p.serverMjs,
     tunnelRunning: Boolean(tunnelProc || mcpProc),
   };
 });
 
 ipcMain.handle("download-missing-tools", async () => {
-  if (process.platform !== "win32") {
-    return { ok: false, error: "التحميل التلقائي للأدوات مخصص لنظام Windows." };
-  }
+  if (process.platform !== "win32") return { ok: false, error: "التحميل التلقائي مخصص لنظام Windows." };
   const p = await resolveSmartTools();
   const missing = [];
   if (p.ffmpegSource === "missing") missing.push("ffmpeg");
@@ -256,9 +239,7 @@ ipcMain.handle("download-missing-tools", async () => {
   }
 
   const sendProg = (msg) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("runtime-progress", msg);
-    }
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("runtime-progress", msg);
   };
 
   const rt = p.privateRt;
@@ -272,7 +253,7 @@ $tmp = Join-Path $rt "_tmp"
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 
 ${missing.includes("ffmpeg") ? `
-Write-Output "جاري تحميل FFmpeg (أداة الصوت والانتقالات)..."
+Write-Output "جاري تحميل FFmpeg..."
 $ffZip = Join-Path $tmp "ffmpeg.zip"
 $ffExt = Join-Path $tmp "ffmpeg_ext"
 Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffZip -UseBasicParsing
@@ -281,7 +262,7 @@ $binDir = (Get-ChildItem -Path $ffExt -Directory | Select-Object -First 1).FullN
 New-Item -ItemType Directory -Force -Path (Join-Path $rt "ffmpeg") | Out-Null
 Copy-Item (Join-Path $binDir "bin\\ffmpeg.exe") (Join-Path $rt "ffmpeg\\ffmpeg.exe") -Force
 Copy-Item (Join-Path $binDir "bin\\ffprobe.exe") (Join-Path $rt "ffmpeg\\ffprobe.exe") -Force
-Write-Output "✅ تم تثبيت FFmpeg داخل مجلد البرنامج الخاص."
+Write-Output "✅ تم تثبيت FFmpeg."
 ` : ""}
 
 ${missing.includes("node") ? `
@@ -295,14 +276,14 @@ New-Item -ItemType Directory -Force -Path (Join-Path $rt "node") | Out-Null
 Copy-Item (Join-Path $nDir "node.exe") (Join-Path $rt "node\\node.exe") -Force
 Copy-Item (Join-Path $nDir "npm.cmd") (Join-Path $rt "node\\npm.cmd") -Force
 Copy-Item (Join-Path $nDir "node_modules") (Join-Path $rt "node\\node_modules") -Recurse -Force
-Write-Output "✅ تم تثبيت Node.js داخل مجلد البرنامج الخاص."
+Write-Output "✅ تم تثبيت Node.js."
 ` : ""}
 
 ${missing.includes("cloudflared") ? `
-Write-Output "جاري تحميل Cloudflared (نفق الموبايل)..."
+Write-Output "جاري تحميل Cloudflared..."
 New-Item -ItemType Directory -Force -Path (Join-Path $rt "cloudflared") | Out-Null
 Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile (Join-Path $rt "cloudflared\\cloudflared.exe") -UseBasicParsing
-Write-Output "✅ تم تثبيت Cloudflared داخل مجلد البرنامج الخاص."
+Write-Output "✅ تم تثبيت Cloudflared."
 ` : ""}
 
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
@@ -313,13 +294,9 @@ Write-Output "✅ اكتمل تثبيت الأدوات الناقصة بنجاح
   fs.writeFileSync(scriptFile, psScript, "utf8");
 
   return await new Promise((resolve) => {
-    const proc = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptFile], {
-      windowsHide: true,
-    });
+    const proc = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptFile], { windowsHide: true });
     let errText = "";
-    proc.stdout.on("data", (d) => {
-      d.toString("utf8").split(/\r?\n/).forEach((line) => { if (line.trim()) sendProg(line.trim()); });
-    });
+    proc.stdout.on("data", (d) => d.toString("utf8").split(/\r?\n/).forEach((l) => { if (l.trim()) sendProg(l.trim()); }));
     proc.stderr.on("data", (d) => { errText += d.toString("utf8"); });
     proc.on("close", (code) => {
       try { fs.unlinkSync(scriptFile); } catch (_) {}
@@ -332,48 +309,93 @@ Write-Output "✅ اكتمل تثبيت الأدوات الناقصة بنجاح
 ipcMain.handle("install-extension", async () => {
   try {
     const p = await resolveSmartTools();
-    if (!fs.existsSync(p.extensionSrc)) {
-      return { ok: false, error: "مجلد الإضافة extension غير موجود داخل حزمة البرنامج." };
-    }
+    if (!fs.existsSync(p.extensionSrc)) return { ok: false, error: "مجلد الإضافة extension غير موجود." };
     await enableCepDebugMode();
 
-    if (fs.existsSync(p.extensionDest)) {
-      fs.rmSync(p.extensionDest, { recursive: true, force: true });
-    }
+    if (fs.existsSync(p.extensionDest)) fs.rmSync(p.extensionDest, { recursive: true, force: true });
     copyDirRecursive(p.extensionSrc, p.extensionDest);
     fs.writeFileSync(path.join(p.extensionDest, "mcp-path.txt"), p.serverMjs, "utf8");
+    if (app.isPackaged) fs.writeFileSync(path.join(p.extensionDest, "app-exe-path.txt"), process.execPath, "utf8");
 
     fs.mkdirSync(p.configOutDir, { recursive: true });
-    const cfg = {
-      mcpServers: {
-        "medialab-premiere": {
-          command: p.node,
-          args: [p.serverMjs, "--stdio"],
-        },
-      },
-    };
-    const cfgPath = path.join(p.configOutDir, "antigravity_mcp_config.json");
-    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8");
-
-    return { ok: true, extensionDest: p.extensionDest, cfgPath };
+    const cfg = { mcpServers: { "medialab-premiere": { command: p.node, args: [p.serverMjs, "--stdio"] } } };
+    fs.writeFileSync(path.join(p.configOutDir, "antigravity_mcp_config.json"), JSON.stringify(cfg, null, 2), "utf8");
+    return { ok: true, extensionDest: p.extensionDest };
   } catch (e) {
     return { ok: false, error: e.message };
   }
 });
 
-ipcMain.handle("save-gemini-key", async (_evt, apiKey) => {
-  try {
-    const clean = String(apiKey || "").trim();
-    if (!clean) return { ok: false, error: "يرجى إدخال مفتاح Gemini API أولاً." };
-    const p = await resolveSmartTools();
-    const targetFile = path.join(p.extensionDest, "client", "api-config.js");
-    if (!fs.existsSync(path.dirname(targetFile))) {
-      return { ok: false, error: "ثبّت الإضافة في Premiere Pro أولاً قبل حفظ المفتاح." };
+// Cleanly uninstall Extension + Private Runtimes + Launch NSIS Uninstaller for the whole app
+ipcMain.handle("uninstall-all", async () => {
+  const choice = await dialog.showMessageBox(mainWindow, {
+    type: "warning",
+    buttons: ["إلغاء", "نعم، مسح البرنامج والإضافة بالكامل"],
+    defaultId: 0,
+    cancelId: 0,
+    title: "تأكيد المسح الكامل",
+    message: "هل تريد مسح برنامج MediaLab AI Studio وإضافة Premiere Pro وكل الأدوات التابعة له نهائياً؟",
+  });
+  if (choice.response !== 1) return { ok: false, cancelled: true };
+
+  stopTunnelProcesses();
+  const p = await resolveSmartTools();
+  try { if (fs.existsSync(p.extensionDest)) fs.rmSync(p.extensionDest, { recursive: true, force: true }); } catch (_) {}
+  try { if (fs.existsSync(p.bridgeDataDir)) fs.rmSync(p.bridgeDataDir, { recursive: true, force: true }); } catch (_) {}
+  try { if (fs.existsSync(p.privateRt)) fs.rmSync(p.privateRt, { recursive: true, force: true }); } catch (_) {}
+
+  if (app.isPackaged && process.platform === "win32") {
+    const appDir = path.dirname(process.execPath);
+    const uninstaller = path.join(appDir, "Uninstall MediaLab AI Studio.exe");
+    if (fs.existsSync(uninstaller)) {
+      spawn(uninstaller, [], { detached: true, stdio: "ignore" }).unref();
+      setTimeout(() => app.quit(), 400);
+      return { ok: true, launchingUninstaller: true };
     }
-    const encoded = Buffer.from(clean, "utf8").toString("base64");
-    const content = `window.MEDIALAB_DEFAULT_KEYS = { _gk: "${encoded}", keyGemini: "", keyPexels: "", keyPixabay: "", keyGiphy: "", keyFreesound: "" };\n`;
-    fs.writeFileSync(targetFile, content, "utf8");
-    return { ok: true };
+  }
+  return { ok: true, extensionRemoved: true };
+});
+
+// Lightweight Extension-Only Patch Update (~500KB instead of full EXE — saves data!)
+ipcMain.handle("quick-update-extension", async () => {
+  try {
+    const p = await resolveSmartTools();
+    const resp = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { "Accept": "application/vnd.github+json", "User-Agent": "MediaLab-AI-Studio" },
+    });
+    if (!resp.ok) return { ok: false, error: "تعذر الاتصال بـ GitHub Releases." };
+    const rel = await resp.json();
+    const asset = (rel.assets || []).find((a) => a.name === "extension-patch.zip");
+    if (!asset || !asset.browser_download_url) {
+      return { ok: false, error: "ملف التحديث الخفيف extension-patch.zip غير موجود في آخر إصدار على GitHub." };
+    }
+
+    const tmpZip = path.join(os.tmpdir(), `medialab_ext_patch_${Date.now()}.zip`);
+    const dlResp = await fetch(asset.browser_download_url, { headers: { "User-Agent": "MediaLab-AI-Studio" } });
+    if (!dlResp.ok) return { ok: false, error: "فشل تحميل ملف التحديث الخفيف." };
+    const arrBuf = await dlResp.arrayBuffer();
+    fs.writeFileSync(tmpZip, Buffer.from(arrBuf));
+    const sizeKb = Math.round(arrBuf.byteLength / 1024);
+
+    fs.mkdirSync(p.extensionDest, { recursive: true });
+    const extRes = await runCmd("powershell.exe", [
+      "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+      `Expand-Archive -Path '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${p.extensionDest.replace(/'/g, "''")}' -Force`,
+    ]);
+    try { fs.unlinkSync(tmpZip); } catch (_) {}
+
+    if (!extRes.ok) return { ok: false, error: extRes.stderr || extRes.error };
+
+    // Restore path pointers cleanly
+    fs.writeFileSync(path.join(p.extensionDest, "mcp-path.txt"), p.serverMjs, "utf8");
+    if (app.isPackaged) fs.writeFileSync(path.join(p.extensionDest, "app-exe-path.txt"), process.execPath, "utf8");
+
+    return {
+      ok: true,
+      tag: rel.tag_name || "latest",
+      sizeKb,
+      message: `✅ تم تحديث إضافة Premiere Pro فقط إلى ${rel.tag_name} (تم تحميل ${sizeKb} KB فقط لتوفير الباقة)! أعد فتح الإضافة في بريمير.`,
+    };
   } catch (e) {
     return { ok: false, error: e.message };
   }
@@ -381,14 +403,7 @@ ipcMain.handle("save-gemini-key", async (_evt, apiKey) => {
 
 ipcMain.handle("copy-antigravity-config", async () => {
   const p = await resolveSmartTools();
-  const cfg = {
-    mcpServers: {
-      "medialab-premiere": {
-        command: p.node,
-        args: [p.serverMjs, "--stdio"],
-      },
-    },
-  };
+  const cfg = { mcpServers: { "medialab-premiere": { command: p.node, args: [p.serverMjs, "--stdio"] } } };
   const text = JSON.stringify(cfg, null, 2);
   clipboard.writeText(text);
   return { ok: true, text };
@@ -396,11 +411,8 @@ ipcMain.handle("copy-antigravity-config", async () => {
 
 ipcMain.handle("open-folder", async (_evt, kind) => {
   const p = await resolveSmartTools();
-  let target = p.transitionsOutDir;
-  if (kind === "extension") target = p.extensionDest;
-  if (kind === "config") target = p.configOutDir;
-  if (kind === "readme") target = path.join(p.root, "README-AR.md");
-  if (kind === "transitions" || kind === "config") fs.mkdirSync(target, { recursive: true });
+  let target = p.extensionDest;
+  if (kind === "config") { target = p.configOutDir; fs.mkdirSync(target, { recursive: true }); }
   await shell.openPath(target);
   return { ok: true, target };
 });
@@ -409,7 +421,7 @@ ipcMain.handle("open-folder", async (_evt, kind) => {
 
 ipcMain.handle("check-updates", async () => {
   if (!app.isPackaged) {
-    sendUpdateStatus({ state: "up-to-date", message: "فحص التحديثات التلقائي يعمل في نسخة الـ EXE المثبتة من GitHub Releases." });
+    sendUpdateStatus({ state: "up-to-date", message: "فحص التحديثات يعمل في نسخة الـ EXE المثبتة من GitHub Releases." });
     return { ok: true };
   }
   try {
@@ -422,76 +434,6 @@ ipcMain.handle("check-updates", async () => {
 
 ipcMain.handle("install-update-now", () => {
   autoUpdater.quitAndInstall(false, true);
-});
-
-// ================= TRANSITIONS STUDIO (FFMPEG EXPORTER) =================
-
-ipcMain.handle("transition-export-start", async (_evt, opts) => {
-  const p = await resolveSmartTools();
-  if (p.ffmpegSource === "missing") {
-    return { ok: false, error: "أداة FFmpeg غير موجودة بعد. اضغط (تحميل الأدوات الناقصة فقط) في تبويب التثبيت أولاً." };
-  }
-  fs.mkdirSync(p.transitionsOutDir, { recursive: true });
-
-  const safeName = String(opts.name || "Transition").replace(/[^a-zA-Z0-9_\-]/g, "_");
-  const W = Number(opts.width) || 1920;
-  const H = Number(opts.height) || 1080;
-  const fps = Number(opts.fps) || 30;
-  const format = opts.format || "prores4444";
-
-  const ext = format === "mp4" ? "mp4" : "mov";
-  const outPath = path.join(p.transitionsOutDir, `MediaLab_${safeName}_${W}x${H}_${fps}fps.${ext}`);
-
-  let codecArgs;
-  if (format === "prores4444") {
-    codecArgs = ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16"];
-  } else if (format === "qtrle") {
-    codecArgs = ["-c:v", "qtrle", "-pix_fmt", "argb"];
-  } else {
-    codecArgs = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart"];
-  }
-
-  const args = [
-    "-y", "-v", "error",
-    "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${W}x${H}`, "-r", String(fps), "-i", "pipe:0",
-    ...codecArgs,
-    outPath,
-  ];
-
-  const jobId = crypto.randomUUID();
-  const ff = spawn(p.ffmpeg, args, { windowsHide: true });
-  let stderr = "";
-  ff.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
-
-  const donePromise = new Promise((resolve) => {
-    ff.on("error", (err) => resolve({ ok: false, error: `تعذر تشغيل FFmpeg: ${err.message}` }));
-    ff.on("close", (code) => {
-      if (code === 0) resolve({ ok: true, outPath });
-      else resolve({ ok: false, error: stderr || `FFmpeg exited with code ${code}` });
-    });
-  });
-
-  exportJobs.set(jobId, { ff, donePromise, outPath });
-  return { ok: true, jobId, outPath };
-});
-
-ipcMain.handle("transition-export-frame", async (_evt, { jobId, frame }) => {
-  const job = exportJobs.get(jobId);
-  if (!job) return { ok: false, error: "Export job not found" };
-  const buf = Buffer.from(frame);
-  if (!job.ff.stdin.write(buf)) {
-    await new Promise((resolve) => job.ff.stdin.once("drain", resolve));
-  }
-  return { ok: true };
-});
-
-ipcMain.handle("transition-export-finish", async (_evt, { jobId }) => {
-  const job = exportJobs.get(jobId);
-  if (!job) return { ok: false, error: "Export job not found" };
-  job.ff.stdin.end();
-  const res = await job.donePromise;
-  exportJobs.delete(jobId);
-  return res;
 });
 
 // ================= MOBILE GEMINI MCP TUNNEL =================
@@ -512,9 +454,7 @@ ipcMain.handle("tunnel-start", async () => {
   currentTunnelToken = "ml_" + crypto.randomBytes(16).toString("hex");
   sendLog(`[INFO] تشغيل سيرفر MCP المحلي على المنفذ 47891...`);
   mcpProc = spawn(p.node, [p.serverMjs, "--http", "--port", "47891"], {
-    cwd: p.mcpDir,
-    windowsHide: true,
-    env: { ...process.env, MEDIALAB_TOKEN: currentTunnelToken },
+    cwd: p.mcpDir, windowsHide: true, env: { ...process.env, MEDIALAB_TOKEN: currentTunnelToken },
   });
 
   mcpProc.stdout.on("data", (d) => sendLog(d.toString("utf8").trim()));

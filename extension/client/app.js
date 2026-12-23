@@ -2208,50 +2208,106 @@
 
     // Topbar
     document.getElementById("btnRefreshPpro").onclick = () => refreshProjectInfo().then(() => toast("Refreshed"));
+    /* === v26: FilmImpact 16 Favorites Auto-Load & Refresh === */
+    document.addEventListener("DOMContentLoaded", () => {
+      const srcSel = document.getElementById("selTransSource");
+      if (srcSel && srcSel.value === "filmimpact") {
+        setTimeout(() => { try { renderFilmImpactTransitionsMenu(); } catch (_) {} }, 120);
+      }
+      const btnRef = document.getElementById("btnRefreshFilmImpact");
+      if (btnRef) {
+        btnRef.addEventListener("click", async () => {
+          if (srcSel) srcSel.value = "filmimpact";
+          await renderFilmImpactTransitionsMenu();
+          toast("🔄 تم فحص انتقالات FilmImpact المثبّتة في بريمير");
+        });
+      }
+    });
+
+    // Update check button inside Premiere Pro extension
+    const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
+    if (_btnExtUpd) {
+      _btnExtUpd.onclick = async () => {
+        const CUR_VER = "1.0.1";
+        toast("⏳ جاري فحص التحديثات...");
+        try {
+          const resp = await fetch("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
+            headers: { "Accept": "application/vnd.github+json" }
+          });
+          if (!resp.ok) throw new Error("تعذر الاتصال بـ GitHub");
+          const rel = await resp.json();
+          const latestTag = String(rel.tag_name || "").replace(/^v/i, "").trim();
+          const cmpVer = (a, b) => {
+            const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
+            const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
+            for (let i = 0; i < 3; i++) {
+              if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+              if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+            }
+            return 0;
+          };
+          if (latestTag && cmpVer(latestTag, CUR_VER) > 0) {
+            toast(`🎉 يتوفر تحديث جديد v${latestTag}! جاري فتح برنامج التحديث...`);
+            let launched = false;
+            if (hasNode && fs && path && cp) {
+              try {
+                const exePathFile = path.join(csInterface.getSystemPath(SystemPath.EXTENSION), "app-exe-path.txt");
+                if (fs.existsSync(exePathFile)) {
+                  const exePath = fs.readFileSync(exePathFile, "utf8").trim();
+                  if (exePath && fs.existsSync(exePath)) {
+                    cp.spawn(exePath, ["--updates"], { detached: true, stdio: "ignore" }).unref();
+                    launched = true;
+                  }
+                }
+              } catch (_) {}
+            }
+            if (!launched) {
+              const url = rel.html_url || "https://github.com/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest";
+              if (typeof csInterface !== "undefined" && csInterface.openURLInDefaultBrowser) {
+                csInterface.openURLInDefaultBrowser(url);
+              } else {
+                window.open(url, "_blank");
+              }
+            }
+          } else {
+            toast(`✅ أنت على أحدث إصدار (v${CUR_VER})`);
+          }
+        } catch (e) {
+          toast("⚠️ تعذر فحص التحديثات: " + e.message, true);
+        }
+      };
+    }
+
     document.getElementById("btnOpenSettings").onclick = () => {
       const cur = getSettings();
+      const _rawSaved = (() => { try { return JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) { return {}; } })();
       document.getElementById("selUiLang").value = cur.uiLang || "en";
       document.getElementById("selTheme").value = cur.theme || "light";
-      const _rawSaved = (() => { try { return JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) { return {}; } 
-  /* === v26: FilmImpact 16 Favorites Auto-Load & Refresh === */
-  document.addEventListener("DOMContentLoaded", () => {
-    const srcSel = document.getElementById("selTransSource");
-    if (srcSel && srcSel.value === "filmimpact") {
-      setTimeout(() => { try { renderFilmImpactTransitionsMenu(); } catch (_) {} }, 120);
-    }
-    const btnRef = document.getElementById("btnRefreshFilmImpact");
-    if (btnRef) {
-      btnRef.addEventListener("click", async () => {
-        if (srcSel) srcSel.value = "filmimpact";
-        await renderFilmImpactTransitionsMenu();
-        toast("🔄 تم فحص انتقالات FilmImpact المثبّتة في بريمير");
-      });
-    }
-  });
-
-})();
-      const _gkEl = document.getElementById("keyGemini");
-      if (_gkEl) {
-        _gkEl.value = _rawSaved.keyGemini || "";
-        if (!_rawSaved.keyGemini && getHiddenDefaultKey("keyGemini")) {
-          _gkEl.placeholder = "🔒 مفتاح Gemini مضاف ومخفي تلقائياً";
+      const _hideKeyField = (id, keyName, labelAr) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.value = _rawSaved[keyName] || "";
+        if (!_rawSaved[keyName] && getHiddenDefaultKey(keyName)) {
+          el.placeholder = `🔒 مفتاح ${labelAr} مضاف ومخفي تلقائياً`;
         }
-      }
-      const _kGroqEl = document.getElementById("keyGroq"); if (_kGroqEl) _kGroqEl.value = cur.keyGroq || "";
-      const _kDsEl = document.getElementById("keyDeepSeek"); if (_kDsEl) _kDsEl.value = cur.keyDeepSeek || "";
-      const _kOaiEl = document.getElementById("keyOpenAI"); if (_kOaiEl) _kOaiEl.value = cur.keyOpenAI || "";
-      document.getElementById("keyOtherAi").value = cur.keyOtherAi || "";
-      document.getElementById("keyPexels").value = cur.keyPexels || "";
-      document.getElementById("keyGiphy").value = cur.keyGiphy || "";
-      document.getElementById("keyFreesound").value = cur.keyFreesound || "";
-      document.getElementById("keyPixabay").value = cur.keyPixabay || "";
-      document.getElementById("txtFfmpegPath").value = cur.ffmpegPath || "ffmpeg";
+      };
+      _hideKeyField("keyGemini", "keyGemini", "Gemini");
+      _hideKeyField("keyGroq", "keyGroq", "Groq");
+      _hideKeyField("keyPexels", "keyPexels", "Pexels");
+      _hideKeyField("keyGiphy", "keyGiphy", "GIPHY");
+      _hideKeyField("keyFreesound", "keyFreesound", "Freesound");
+      _hideKeyField("keyPixabay", "keyPixabay", "Pixabay");
+      const _kDsEl = document.getElementById("keyDeepSeek"); if (_kDsEl) _kDsEl.value = _rawSaved.keyDeepSeek || "";
+      const _kOaiEl = document.getElementById("keyOpenAI"); if (_kOaiEl) _kOaiEl.value = _rawSaved.keyOpenAI || "";
+      const _kOtherEl = document.getElementById("keyOtherAi"); if (_kOtherEl) _kOtherEl.value = _rawSaved.keyOtherAi || "";
+      document.getElementById("txtFfmpegPath").value = _rawSaved.ffmpegPath || "ffmpeg";
       document.getElementById("settingsModal").classList.add("open");
     };
     document.getElementById("btnCloseSettings").onclick = () => document.getElementById("settingsModal").classList.remove("open");
     document.getElementById("btnSaveSettings").onclick = () => {
+      const _rawSaved = (() => { try { return JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) { return {}; } })();
       saveSettings({
-        ...getSettings(),
+        ..._rawSaved,
         uiLang: document.getElementById("selUiLang").value,
         theme: document.getElementById("selTheme").value,
         keyGemini: document.getElementById("keyGemini").value.trim(),
@@ -7344,7 +7400,7 @@ document.addEventListener("DOMContentLoaded", () => {
   })();
 
 
-  // Silent extended media sources unlock (572001)
+  // Silent extended media sources toggle (572001 = show / 572001 again = hide)
   (function () {
     const CODE = "572001";
     let keyBuf = "";
@@ -7356,30 +7412,45 @@ document.addEventListener("DOMContentLoaded", () => {
       { value: "wiki_photos", label: "🌍 صور موسوعية (Wikipedia / Wikimedia)" },
       { value: "openverse_photos", label: "📷 صور احترافية (Openverse)" }
     ];
-    function unlockSources() {
-      if (unlocked) return;
+    const EXTRA_VALS = new Set(EXTRA_SOURCES.map((x) => x.value));
+
+    function toggleSources() {
       const sel = document.getElementById("selStockType");
-      if (!sel) return;
-      unlocked = true;
-      for (let i = EXTRA_SOURCES.length - 1; i >= 0; i--) {
-        const item = EXTRA_SOURCES[i];
-        if (!Array.from(sel.options || []).some((o) => o.value === item.value)) {
-          const opt = document.createElement("option");
-          opt.value = item.value;
-          opt.textContent = item.label;
-          if (sel.firstChild) sel.insertBefore(opt, sel.firstChild);
-          else sel.appendChild(opt);
-        }
-      }
-      sel.value = "wiki_photos";
       const bridgeCard = document.getElementById("cardExtStockBridge");
-      if (bridgeCard) bridgeCard.style.display = "";
+      if (!unlocked) {
+        unlocked = true;
+        if (sel) {
+          for (let i = EXTRA_SOURCES.length - 1; i >= 0; i--) {
+            const item = EXTRA_SOURCES[i];
+            if (!Array.from(sel.options || []).some((o) => o.value === item.value)) {
+              const opt = document.createElement("option");
+              opt.value = item.value;
+              opt.textContent = item.label;
+              if (sel.firstChild) sel.insertBefore(opt, sel.firstChild);
+              else sel.appendChild(opt);
+            }
+          }
+          sel.value = "wiki_photos";
+        }
+        if (bridgeCard) bridgeCard.style.display = "";
+      } else {
+        unlocked = false;
+        if (sel) {
+          Array.from(sel.options || []).forEach((o) => {
+            if (EXTRA_VALS.has(o.value)) o.remove();
+          });
+          if (sel.options && sel.options.length > 0) sel.selectedIndex = 0;
+        }
+        if (bridgeCard) bridgeCard.style.display = "none";
+      }
+      keyBuf = "";
     }
+
     document.addEventListener("keydown", (e) => {
-      if (unlocked || !e || !e.key || e.key.length !== 1) return;
+      if (!e || !e.key || e.key.length !== 1) return;
       keyBuf = (keyBuf + e.key).slice(-CODE.length);
       if (keyBuf === CODE) {
-        unlockSources();
+        toggleSources();
         const sq = document.getElementById("stockQuery");
         if (sq && sq.value.includes(CODE)) sq.value = sq.value.replace(CODE, "").trim();
       }
@@ -7389,13 +7460,13 @@ document.addEventListener("DOMContentLoaded", () => {
       if (sq) {
         sq.addEventListener("input", () => {
           if (sq.value.includes(CODE)) {
-            unlockSources();
             sq.value = sq.value.replace(CODE, "").trim();
+            toggleSources();
           }
         });
       }
     });
-    window.__ML_UNLOCK_STOCK = unlockSources;
+    window.__ML_UNLOCK_STOCK = toggleSources;
   })();
 
 })();

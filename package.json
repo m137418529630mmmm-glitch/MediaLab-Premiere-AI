@@ -1,7 +1,7 @@
 {
   "name": "medialab-premiere-ai-studio",
-  "version": "1.0.0",
-  "description": "MediaLab AI Studio — Smart All-in-One Windows App, Premiere Pro Extension, Transitions Studio & Auto-Updater",
+  "version": "1.0.1",
+  "description": "MediaLab AI Studio — Smart Installer, Mobile MCP Tunnel & Auto-Updater for Adobe Premiere Pro",
   "main": "desktop-app/main.js",
   "author": "MediaLab Publishing",
   "license": "MIT",
@@ -27,15 +27,12 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "YOUR_GITHUB_USERNAME",
-        "repo": "YOUR_GITHUB_REPO"
+        "owner": "m137418529630mmmm-glitch",
+        "repo": "MediaLab-Premiere-AI"
       }
     ],
     "files": [
       "desktop-app/**/*",
-      "extension/client/transitions-engine.js",
-      "extension/client/assets/medialab-logo.png",
-      "extension/client/assets/favicon.png",
       "package.json"
     ],
     "extraResources": [

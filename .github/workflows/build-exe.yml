@@ -65,7 +65,7 @@ jobs:
           }
           $js = "window.MEDIALAB_DEFAULT_KEYS = " + ($obj | ConvertTo-Json -Depth 5) + ";"
           Set-Content -Path "extension/client/api-config.js" -Value $js -Encoding UTF8
-          Write-Host "Injected API keys into extension/client/api-config.js (Gemini=$([bool]$obj._gk), Groq=$([bool]$obj._gq), Pixabay=$([bool]$obj._px))"
+          Write-Host "Injected API keys into extension/client/api-config.js"
 
       - name: Install Desktop App Dependencies
         run: npm install --no-audit --no-fund
@@ -74,10 +74,16 @@ jobs:
         working-directory: mcp-server
         run: npm install --omit=dev --no-audit --no-fund
 
-      - name: Build Windows Installer (.exe + latest.yml)
+      - name: Build Windows Installer (.exe + .blockmap + latest.yml)
         run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Create Lightweight Extension-Only Patch (~1MB for Data-Saving Updates)
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "extension/*" -DestinationPath "dist/extension-patch.zip" -Force
+          Write-Host "Created dist/extension-patch.zip"
 
       - name: Upload Installer EXE Artifact
         uses: actions/upload-artifact@v4
@@ -86,7 +92,7 @@ jobs:
           path: dist/*.exe
           retention-days: 30
 
-      - name: Publish GitHub Release (for Auto-Update)
+      - name: Publish GitHub Release (Full Delta + Lightweight Patch)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.meta.outputs.version }}
@@ -97,3 +103,4 @@ jobs:
             dist/*.exe
             dist/*.blockmap
             dist/latest.yml
+            dist/extension-patch.zip

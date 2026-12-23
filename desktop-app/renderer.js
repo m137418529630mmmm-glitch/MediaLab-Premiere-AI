@@ -1,25 +1,23 @@
 (function () {
   const api = window.mediaLabAPI;
-  let selectedTransitionId = null;
-  let isExporting = false;
 
   function showToast(msg) {
     const el = document.getElementById("toast");
     el.textContent = msg;
     el.classList.remove("hidden");
     clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => el.classList.add("hidden"), 4000);
+    showToast._t = setTimeout(() => el.classList.add("hidden"), 4500);
   }
 
-  // Navigation
+  function switchTab(tabName) {
+    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === "tab-" + tabName));
+  }
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
-    });
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
+  if (window.location.hash === "#updates") switchTab("updates");
 
   function setDot(id, ok, txtId, txt) {
     const d = document.getElementById(id);
@@ -46,7 +44,6 @@
     setDot("stCf", st.cloudflaredSource !== "missing", "stCfTxt", sourceLabel(st.cloudflaredSource));
   }
 
-  // Smart Runtime Downloader
   api.onRuntimeProgress((msg) => {
     document.getElementById("rtProgressText").textContent = msg;
   });
@@ -68,7 +65,6 @@
     }
   });
 
-  // Tab 1 actions
   document.getElementById("btnInstallExt").addEventListener("click", async () => {
     const btn = document.getElementById("btnInstallExt");
     btn.disabled = true;
@@ -80,7 +76,7 @@
     const box = document.getElementById("installResult");
     box.classList.remove("hidden");
     if (res.ok) {
-      box.textContent = `✅ تم التثبيت بنجاح! افتح Adobe Premiere Pro ثم اختر: Window → Extensions → MediaLab AI Studio`;
+      box.textContent = "✅ تم التثبيت بنجاح! افتح Adobe Premiere Pro ثم اختر: Window → Extensions → MediaLab AI Studio";
       showToast("✅ تم تثبيت إضافة Premiere Pro بنجاح!");
       refreshStatus();
     } else {
@@ -89,154 +85,19 @@
     }
   });
 
-  document.getElementById("btnSaveKey").addEventListener("click", async () => {
-    const key = document.getElementById("txtGeminiKey").value;
-    const res = await api.saveGeminiKey(key);
-    if (res.ok) {
-      document.getElementById("txtGeminiKey").value = "";
-      showToast("✅ تم حفظ مفتاح Gemini API مشفراً داخل الإضافة!");
-    } else {
-      showToast("❌ " + res.error);
+  document.getElementById("btnUninstallAll").addEventListener("click", async () => {
+    const res = await api.uninstallAll();
+    if (res.cancelled) return;
+    if (res.ok && !res.launchingUninstaller) {
+      showToast("✅ تم مسح الإضافة والأدوات التابعة بنجاح!");
+      refreshStatus();
     }
   });
 
   document.getElementById("btnOpenExtFolder").addEventListener("click", () => api.openFolder("extension"));
-  document.getElementById("btnOpenTransitionsDir").addEventListener("click", () => api.openFolder("transitions"));
   document.getElementById("btnOpenConfigDir").addEventListener("click", () => api.openFolder("config"));
-  document.getElementById("btnOpenReadme").addEventListener("click", () => api.openFolder("readme"));
 
-  // ================= TAB 2: TRANSITIONS STUDIO =================
-  function initTransitionsStudio() {
-    if (typeof window.MLTransitions === "undefined") return;
-    const styles = window.MLTransitions.styles;
-    if (styles.length > 0) selectedTransitionId = styles[0].id;
-
-    const grid = document.getElementById("transitionsGrid");
-    const searchInput = document.getElementById("trSearch");
-    const offscreen = document.createElement("canvas");
-    offscreen.width = 240;
-    offscreen.height = 135;
-
-    function renderGrid(filterText = "") {
-      grid.innerHTML = "";
-      const q = filterText.trim().toLowerCase();
-      styles.forEach((st) => {
-        if (q && !st.name.toLowerCase().includes(q) && !String(st.index).includes(q)) return;
-        const card = document.createElement("div");
-        card.className = "tr-card" + (st.id === selectedTransitionId ? " selected" : "");
-        const cv = document.createElement("canvas");
-        cv.width = 240;
-        cv.height = 135;
-        const meta = document.createElement("div");
-        meta.className = "tr-meta";
-        meta.innerHTML = `<strong>${st.name}</strong><span class="tr-badge">#${st.index}</span>`;
-        card.appendChild(cv);
-        card.appendChild(meta);
-
-        card.addEventListener("click", () => {
-          selectedTransitionId = st.id;
-          grid.querySelectorAll(".tr-card").forEach((c) => c.classList.remove("selected"));
-          card.classList.add("selected");
-        });
-
-        let hoverAnim = null;
-        const drawStatic = () => window.MLTransitions.preview(cv.getContext("2d"), cv.width, cv.height, st, 0.48, null, offscreen);
-        drawStatic();
-
-        card.addEventListener("mouseenter", () => {
-          const start = performance.now();
-          const tick = (now) => {
-            const p = ((now - start) % 1200) / 1200;
-            window.MLTransitions.preview(cv.getContext("2d"), cv.width, cv.height, st, p, null, offscreen);
-            hoverAnim = requestAnimationFrame(tick);
-          };
-          hoverAnim = requestAnimationFrame(tick);
-        });
-        card.addEventListener("mouseleave", () => {
-          if (hoverAnim) cancelAnimationFrame(hoverAnim);
-          hoverAnim = null;
-          drawStatic();
-        });
-
-        grid.appendChild(card);
-      });
-    }
-
-    searchInput.addEventListener("input", () => renderGrid(searchInput.value));
-    renderGrid();
-  }
-
-  async function exportSingleTransition(style) {
-    const [W, H] = document.getElementById("trRes").value.split("x").map(Number);
-    const fps = Number(document.getElementById("trFps").value) || 30;
-    const dur = Math.max(0.4, Math.min(3.0, Number(document.getElementById("trDur").value) || 1.0));
-    const format = document.getElementById("trFormat").value;
-    const totalFrames = Math.max(10, Math.round(dur * fps));
-
-    const startRes = await api.exportTransitionStart({
-      name: `${style.index}_${style.name}`,
-      width: W, height: H, fps, format,
-    });
-    if (!startRes.ok) throw new Error(startRes.error);
-
-    const cv = document.createElement("canvas");
-    cv.width = W;
-    cv.height = H;
-    const ctx = cv.getContext("2d", { willReadFrequently: true });
-
-    for (let i = 0; i < totalFrames; i++) {
-      const p = totalFrames > 1 ? i / (totalFrames - 1) : 0.5;
-      window.MLTransitions.render(cv, style, p, null);
-      const imgData = ctx.getImageData(0, 0, W, H);
-      await api.exportTransitionFrame(startRes.jobId, imgData.data);
-    }
-
-    const finRes = await api.exportTransitionFinish(startRes.jobId);
-    if (!finRes.ok) throw new Error(finRes.error);
-    return finRes.outPath;
-  }
-
-  document.getElementById("btnExportSelected").addEventListener("click", async () => {
-    if (isExporting) return;
-    const st = window.MLTransitions.byId(selectedTransitionId);
-    if (!st) return showToast("اختر انتقالاً أولاً");
-    isExporting = true;
-    const prog = document.getElementById("trExportProgress");
-    prog.textContent = `⏳ جاري تصدير: ${st.name}...`;
-    try {
-      await exportSingleTransition(st);
-      prog.textContent = `✅ تم تصدير ${st.name} بنجاح!`;
-      showToast("✅ تم حفظ الانتقال في مجلد MediaLab-Transitions");
-    } catch (e) {
-      prog.textContent = `❌ ${e.message}`;
-      showToast("❌ " + e.message);
-    } finally {
-      isExporting = false;
-    }
-  });
-
-  document.getElementById("btnExportAll").addEventListener("click", async () => {
-    if (isExporting) return;
-    const list = window.MLTransitions.styles;
-    isExporting = true;
-    const prog = document.getElementById("trExportProgress");
-    try {
-      for (let i = 0; i < list.length; i++) {
-        prog.textContent = `⏳ جاري تصدير (${i + 1}/${list.length}): ${list[i].name}...`;
-        await exportSingleTransition(list[i]);
-      }
-      prog.textContent = `✅ تم تصدير كل الانتقالات (${list.length}) بنجاح!`;
-      showToast("✅ تم تصدير كل الانتقالات في مجلد MediaLab-Transitions");
-      api.openFolder("transitions");
-    } catch (e) {
-      prog.textContent = `❌ ${e.message}`;
-      showToast("❌ " + e.message);
-    } finally {
-      isExporting = false;
-    }
-  });
-
-  // ================= TAB 3: TUNNEL & MCP =================
+  // Tunnel
   const logBox = document.getElementById("tunnelLog");
   const btnStart = document.getElementById("btnStartTunnel");
   const btnStop = document.getElementById("btnStopTunnel");
@@ -281,7 +142,7 @@
     showToast("📋 تم نسخ إعداد Antigravity MCP!");
   });
 
-  // ================= TAB 4: AUTO-UPDATER =================
+  // Auto-Updater + Quick Patch
   const updMsg = document.getElementById("updStatusMsg");
   const updWrap = document.getElementById("updProgressWrap");
   const updBar = document.getElementById("updProgressBar");
@@ -299,20 +160,35 @@
       updBar.style.width = "100%";
       btnInstallUpd.classList.remove("hidden");
       updDot.classList.remove("hidden");
-      showToast("🎉 تم تحميل تحديث جديد للبرنامج! يمكنك تثبيته من تبويب التحديثات.");
+      showToast("🎉 تم تحميل التحديث (الأجزاء الجديدة فقط)! يمكنك تثبيته الآن.");
     } else if (p.state === "available") {
       updDot.classList.remove("hidden");
       showToast(p.message);
     }
   });
 
+  document.getElementById("btnQuickPatchExt").addEventListener("click", async () => {
+    const btn = document.getElementById("btnQuickPatchExt");
+    btn.disabled = true;
+    updMsg.textContent = "⏳ جاري تحميل تحديث الإضافة الخفيف (~500KB)...";
+    const res = await api.quickUpdateExtension();
+    btn.disabled = false;
+    if (res.ok) {
+      updMsg.textContent = res.message;
+      showToast(res.message);
+      refreshStatus();
+    } else {
+      updMsg.textContent = "❌ " + res.error;
+      showToast("❌ " + res.error);
+    }
+  });
+
   document.getElementById("btnCheckUpdates").addEventListener("click", async () => {
-    updMsg.textContent = "⏳ جاري الاتصال بـ GitHub للبحث عن تحديثات...";
+    updMsg.textContent = "⏳ جاري فحص التحديثات التفاضلية على GitHub...";
     await api.checkUpdates();
   });
 
   btnInstallUpd.addEventListener("click", () => api.installUpdateNow());
 
   refreshStatus();
-  initTransitionsStudio();
 })();
