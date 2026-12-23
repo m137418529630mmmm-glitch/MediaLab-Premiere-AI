@@ -142,19 +142,34 @@
   }
 
   let _cachedFfmpegBin = null;
+  function readSavedRuntimePaths() {
+    try {
+      const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+      const rpFile = path.join(appData, "MediaLab-Premiere-AI", "runtime-paths.json");
+      if (fs.existsSync(rpFile)) return JSON.parse(fs.readFileSync(rpFile, "utf8")) || {};
+    } catch (_) {}
+    return {};
+  }
+
   function resolveFfmpegBin(configured) {
     const cfg = (configured || "").trim();
     if (cfg && cfg !== "ffmpeg" && cfg !== "ffmpeg.exe") {
       try { if (fs.existsSync(cfg)) return cfg; } catch (_) {}
     }
-    if (_cachedFfmpegBin) return _cachedFfmpegBin;
+    if (_cachedFfmpegBin) {
+      try { if (fs.existsSync(_cachedFfmpegBin)) return _cachedFfmpegBin; } catch (_) {}
+      _cachedFfmpegBin = null;
+    }
     try {
+      const savedRt = readSavedRuntimePaths();
+      const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
       const candidates = [
-        path.join(process.env.LOCALAPPDATA || "", "MediaLab-AI-Studio-Runtimes", "ffmpeg", "ffmpeg.exe"),
-        path.join(process.env.LOCALAPPDATA || "", "MediaLab-AI-Studio-Runtimes", "ffmpeg", "bin", "ffmpeg.exe"),
+        savedRt.ffmpeg || "",
+        path.join(localAppData, "MediaLab-AI-Studio-Runtimes", "ffmpeg", "ffmpeg.exe"),
+        path.join(localAppData, "MediaLab-AI-Studio-Runtimes", "ffmpeg", "bin", "ffmpeg.exe"),
         path.join(path.dirname(getMcpServerDir()), "runtime", "ffmpeg", "ffmpeg.exe"),
-        path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
-        path.join(process.env.USERPROFILE || "", "scoop", "shims", "ffmpeg.exe"),
+        path.join(localAppData, "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
+        path.join(process.env.USERPROFILE || os.homedir(), "scoop", "shims", "ffmpeg.exe"),
         "C:\\ffmpeg\\bin\\ffmpeg.exe",
         "C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe",
         "C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe"
@@ -164,7 +179,7 @@
       }
       if (process.platform === "win32" && cp && cp.execFileSync) {
         try {
-          const out = String(cp.execFileSync("where.exe", ["ffmpeg"], { windowsHide: true, timeout: 2500, encoding: "utf8" }) || "");
+          const out = String(cp.execFileSync("where.exe", ["ffmpeg.exe"], { windowsHide: true, timeout: 2500, encoding: "utf8" }) || "");
           const first = out.split(/\r?\n/).map((s) => s.trim()).find((s) => s && fs.existsSync(s));
           if (first) { _cachedFfmpegBin = first; return first; }
         } catch (_) {}
@@ -192,7 +207,10 @@
   function resolveBundledNodeBin() {
     if (hasNode && fs && path) {
       try {
-        const localNode = path.join(process.env.LOCALAPPDATA || "", "MediaLab-AI-Studio-Runtimes", "node", "node.exe");
+        const savedRt = readSavedRuntimePaths();
+        if (savedRt.node && fs.existsSync(savedRt.node)) return savedRt.node;
+        const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+        const localNode = path.join(localAppData, "MediaLab-AI-Studio-Runtimes", "node", "node.exe");
         const bundledNode = path.join(path.dirname(getMcpServerDir()), "runtime", "node", "node.exe");
         if (fs.existsSync(localNode)) return localNode;
         if (fs.existsSync(bundledNode)) return bundledNode;
@@ -1029,7 +1047,7 @@
         if (!fs.existsSync(scriptPath)) return { ok: false, error: "whisper-transcribe.mjs not found." };
         try {
           const rawSrt = await new Promise((resolve, reject) => {
-            const p = cp.spawn("node", [scriptPath, mediaPath, lang, ffBin], { cwd: mcpDir });
+            const p = cp.spawn(resolveBundledNodeBin(), [scriptPath, mediaPath, lang, ffBin], { cwd: mcpDir });
             let out = "", err = "";
             p.stdout.on("data", (d) => (out += d.toString("utf8")));
             p.stderr.on("data", (d) => (err += d.toString("utf8")));
@@ -2206,7 +2224,7 @@
       let ffErr = "";
       ff.stderr.on("data", (d) => (ffErr += d));
       const done = new Promise((resolve, reject) => {
-        ff.on("error", (e) => reject(new Error("FFmpeg not found. Set its path in Settings. (" + e.message + ")")));
+        ff.on("error", (e) => reject(new Error("FFmpeg غير موجود — افتح برنامج MediaLab AI Studio واضغط (فحص وتحميل الأدوات الناقصة) ثم جرّب مرة أخرى.")));
         ff.on("close", (code) => (code === 0 ? resolve() : reject(new Error("FFmpeg failed: " + ffErr.slice(-300)))));
       });
       const canvas = document.createElement("canvas");
@@ -2294,7 +2312,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.3";
+        const CUR_VER = "1.0.4";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetch("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -3125,7 +3143,7 @@
             }
             // Retry transcription automatically right after install!
             if (onStatus) onStatus("جاري التفريغ...");
-            const retry = cp.spawn("node", [scriptPath, inputPath, langSel, ffBin], { cwd: mcpDir });
+            const retry = cp.spawn(resolveBundledNodeBin(), [scriptPath, inputPath, langSel, ffBin], { cwd: mcpDir });
             let rOut = "", rErr = "";
             retry.stdout.on("data", (d) => { rOut += d.toString("utf8"); });
             retry.stderr.on("data", (d) => {
@@ -4912,6 +4930,7 @@ ${clipsXml}
 /* === v24: Visual Preview My Library (Transitions + Backgrounds + Colors + MOGRT + Unlimited Custom Sections) === */
 
   // Shared file/image helpers (accessible across Library, Photo Templates, Like/Sub, and Stock studios)
+  const _libThumbCache = {};
   function toFileUrl(p) {
     const clean = String(p || "").replace(/\\/g, "/");
     if (/^(file|https?):\/\//i.test(clean)) return clean;
@@ -5131,7 +5150,6 @@ ${clipsXml}
     }
   }
 
-  const _libThumbCache = {};
 
 
 

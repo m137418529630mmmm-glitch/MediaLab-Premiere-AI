@@ -9,8 +9,10 @@
 !macroend
 
 !macro customUnInstall
-  ; Cleanly remove Premiere Pro CEP extension, bridge token, and private smart-downloaded runtimes
-  RMDir /r "$APPDATA\Adobe\CEP\extensions\com.medialab.premiere.ai"
-  RMDir /r "$APPDATA\MediaLab-Premiere-AI"
-  RMDir /r "$LOCALAPPDATA\MediaLab-AI-Studio-Runtimes"
+  ; Only remove extension, bridge data, and downloaded runtimes on a REAL uninstall (preserve on app updates!)
+  ${ifNot} ${isUpdated}
+    RMDir /r "$APPDATA\Adobe\CEP\extensions\com.medialab.premiere.ai"
+    RMDir /r "$APPDATA\MediaLab-Premiere-AI"
+    RMDir /r "$LOCALAPPDATA\MediaLab-AI-Studio-Runtimes"
+  ${endIf}
 !macroend

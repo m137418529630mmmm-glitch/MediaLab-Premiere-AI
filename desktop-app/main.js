@@ -65,6 +65,16 @@ async function resolveSmartTools() {
   const serverMjs = path.join(mcpDir, "server.mjs");
   const configOutDir = path.join(app.getPath("documents"), "MediaLab-AI-Studio");
 
+  try {
+    fs.mkdirSync(bridgeDataDir, { recursive: true });
+    fs.writeFileSync(path.join(bridgeDataDir, "runtime-paths.json"), JSON.stringify({
+      ffmpeg: ffmpeg || "",
+      node: node || "",
+      cloudflared: cloudflared || "",
+      updatedAt: new Date().toISOString()
+    }, null, 2), "utf8");
+  } catch (_) {}
+
   return {
     root, privateRt, bridgeDataDir,
     ffmpeg: ffmpeg || "ffmpeg", ffmpegSource,
@@ -247,6 +257,7 @@ ipcMain.handle("download-missing-tools", async () => {
 
   const psScript = `
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $rt = "${rt.replace(/\\/g, "\\\\")}"
 $tmp = Join-Path $rt "_tmp"
@@ -257,7 +268,9 @@ Write-Output "جاري تحميل FFmpeg..."
 $ffZip = Join-Path $tmp "ffmpeg.zip"
 $ffExt = Join-Path $tmp "ffmpeg_ext"
 Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffZip -UseBasicParsing
-Expand-Archive -Path $ffZip -DestinationPath $ffExt -Force
+if (Test-Path $ffExt) { Remove-Item -Recurse -Force $ffExt }
+New-Item -ItemType Directory -Force -Path $ffExt | Out-Null
+try { tar.exe -xf $ffZip -C $ffExt } catch { Expand-Archive -Path $ffZip -DestinationPath $ffExt -Force }
 $binDir = (Get-ChildItem -Path $ffExt -Directory | Select-Object -First 1).FullName
 New-Item -ItemType Directory -Force -Path (Join-Path $rt "ffmpeg") | Out-Null
 Copy-Item (Join-Path $binDir "bin\\ffmpeg.exe") (Join-Path $rt "ffmpeg\\ffmpeg.exe") -Force
@@ -270,7 +283,9 @@ Write-Output "جاري تحميل Node.js LTS..."
 $nZip = Join-Path $tmp "node.zip"
 $nExt = Join-Path $tmp "node_ext"
 Invoke-WebRequest -Uri "https://nodejs.org/dist/v20.18.1/node-v20.18.1-win-x64.zip" -OutFile $nZip -UseBasicParsing
-Expand-Archive -Path $nZip -DestinationPath $nExt -Force
+if (Test-Path $nExt) { Remove-Item -Recurse -Force $nExt }
+New-Item -ItemType Directory -Force -Path $nExt | Out-Null
+try { tar.exe -xf $nZip -C $nExt } catch { Expand-Archive -Path $nZip -DestinationPath $nExt -Force }
 $nDir = (Get-ChildItem -Path $nExt -Directory | Select-Object -First 1).FullName
 New-Item -ItemType Directory -Force -Path (Join-Path $rt "node") | Out-Null
 Copy-Item (Join-Path $nDir "node.exe") (Join-Path $rt "node\\node.exe") -Force
@@ -300,7 +315,7 @@ Write-Output "✅ اكتمل تثبيت الأدوات الناقصة بنجاح
     proc.stderr.on("data", (d) => { errText += d.toString("utf8"); });
     proc.on("close", (code) => {
       try { fs.unlinkSync(scriptFile); } catch (_) {}
-      if (code === 0) resolve({ ok: true, installed: missing });
+      if (code === 0) { resolveSmartTools().finally(() => resolve({ ok: true, installed: missing })); }
       else resolve({ ok: false, error: errText || `PowerShell exited with code ${code}` });
     });
   });
@@ -367,12 +382,12 @@ ipcMain.handle("quick-update-extension", async () => {
     const rel = await resp.json();
     const asset = (rel.assets || []).find((a) => a.name === "extension-patch.zip");
     if (!asset || !asset.browser_download_url) {
-      return { ok: false, error: "ملف التحديث الخفيف extension-patch.zip غير موجود في آخر إصدار على GitHub." };
+      return { ok: false, error: "ملف تحديث الإضافة extension-patch.zip غير موجود في آخر إصدار على GitHub." };
     }
 
     const tmpZip = path.join(os.tmpdir(), `medialab_ext_patch_${Date.now()}.zip`);
     const dlResp = await fetch(asset.browser_download_url, { headers: { "User-Agent": "MediaLab-AI-Studio" } });
-    if (!dlResp.ok) return { ok: false, error: "فشل تحميل ملف التحديث الخفيف." };
+    if (!dlResp.ok) return { ok: false, error: "فشل تحميل ملف تحديث الإضافة." };
     const arrBuf = await dlResp.arrayBuffer();
     fs.writeFileSync(tmpZip, Buffer.from(arrBuf));
     const sizeKb = Math.round(arrBuf.byteLength / 1024);
