@@ -1,0 +1,1276 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediaLab AI Studio</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./lib/CSInterface.js"></script>
+</head>
+<body>
+  <header class="ml-header">
+    <div class="ml-topbar">
+      <div class="ml-brand">
+        <img src="./assets/medialab-logo.png" alt="MediaLab Publishing" />
+        <span class="ml-brand-badge">PPRO AI v46</span>
+      </div>
+      <div class="ml-topbar-actions">
+        <span id="bridgeStatus" class="status-pill online" title="Local MCP Bridge on port 47890">
+          <span class="status-dot"></span>
+          <span id="bridgeStatusText">Bridge Ready</span>
+        </span>
+        <button id="btnRefreshPpro" class="btn btn-icon" title="Refresh Premiere Project Info">↻</button>
+        <button id="btnOpenSettings" class="btn btn-icon" title="Settings">⚙</button>
+      </div>
+    </div>
+
+    <nav class="ml-tabs">
+      <button class="ml-tab active" data-tab="ai" data-i18n="tab_ai">🤖 AI &amp; MCP</button>
+      <button class="ml-tab" data-tab="silence" data-i18n="tab_silence">✂️ Silence</button>
+      <button class="ml-tab" data-tab="fx" data-i18n="tab_fx">⚡ Cuts &amp; FX</button>
+      <button class="ml-tab" data-tab="gfx" data-i18n="tab_gfx">🎬 Titles</button>
+      <button class="ml-tab" data-tab="srt" data-i18n="tab_srt">🎙 SRT</button>
+      <button class="ml-tab" data-tab="lib" data-i18n="tab_lib">📚 مكتبتي</button>
+      <button class="ml-tab" data-tab="media" data-i18n="tab_media">🌐 ميديا</button>
+    </nav>
+  </header>
+
+  <main class="ml-main">
+    <!-- TAB 1: AI & MCP (Antigravity + Mobile Gemini + BYOK Chat) -->
+    <section id="tab-ai" class="tab-pane active">
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="active_project">Active Project</span>
+          <span id="seqBadge" class="ml-brand-badge">No Sequence</span>
+        </div>
+        <div id="projectSummary" class="ml-muted">Open a sequence in Premiere Pro 2024 and click refresh.</div>
+      </div>
+
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="mcp_remote_title">MCP Control (Antigravity & Mobile Gemini)</span>
+        </div>
+        <div class="toggle-row">
+          <div>
+            <div style="font-weight:600" data-i18n="auto_approve_label">Auto-Apply AI Edits (Mobile Mode)</div>
+            <div class="ml-muted" data-i18n="auto_approve_desc">Allow Gemini / Antigravity to edit without asking</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="chkAutoApprove" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="form-grid-2">
+          <button id="btnCopyAntigravity" class="btn btn-soft" data-i18n="copy_antigravity">Copy Antigravity MCP</button>
+          <button id="btnCopySkills" class="btn" data-i18n="copy_skills">Copy Editing Skills</button>
+        </div>
+        <div class="form-grid-2" style="margin-top:6px;">
+          <button id="btnStartMcpTunnel" class="btn btn-soft" type="button">🚀 تشغيل نفق الموبايل (Gemini)</button>
+          <button id="btnTestMcp" class="btn" type="button">🧪 فحص جاهزية MCP</button>
+        </div>
+        <div id="mcpDiagStatus" class="ml-muted" style="margin-top:6px;font-size:11px;line-height:1.5;"></div>
+        <div class="ml-muted" data-i18n="mobile_hint" style="margin-top:4px;">
+          For Mobile Gemini: run <code>2-Start-Mobile-MCP-Tunnel.bat</code> and paste the HTTPS URL in Gemini Connected Apps.
+        </div>
+      </div>
+
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="byok_title">Smart Editor Chat (Your Own API Key)</span>
+          <select id="aiProviderSelect" style="width:auto;padding:4px 6px;">
+            <option value="gemini">Google Gemini</option>
+            <option value="groq">Groq (Free &amp; Fast)</option>
+            <option value="openai">OpenAI</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="openrouter">OpenRouter</option>
+          </select>
+        </div>
+        <div id="chatLog" class="chat-log">
+          <div class="chat-msg ai" data-i18n="chat_welcome">Ready! Tell me to cut silences, add a zoom, duplicate sequence, add markers, or color grade your timeline.</div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <input type="text" id="chatInput" placeholder="e.g. Duplicate sequence, cut silences, and add a smooth zoom..." />
+          <button id="btnSendChat" class="btn btn-primary" data-i18n="send">Send</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SILENCE REMOVAL -->
+    <section id="tab-silence" class="tab-pane">
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="silence_title">Auto Silence Remover</span>
+          <span id="silenceCountBadge" class="ml-brand-badge">0 cuts</span>
+        </div>
+
+        <div class="waveform-box">
+          <canvas id="waveformCanvas" width="380" height="76"></canvas>
+        </div>
+
+        <div class="form-row">
+          <label class="ml-label"><span data-i18n="threshold">Threshold (dB)</span><span id="valThreshold">-38 dB</span></label>
+          <input type="range" id="rngThreshold" min="-60" max="-15" value="-38" step="1" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label"><span data-i18n="min_silence">Min Silence (s)</span><span id="valMinSilence">0.35s</span></label>
+            <input type="range" id="rngMinSilence" min="0.15" max="2.0" value="0.35" step="0.05" />
+          </div>
+          <div class="form-row">
+            <label class="ml-label"><span data-i18n="padding">Padding (s)</span><span id="valPadding">0.10s</span></label>
+            <input type="range" id="rngPadding" min="0.00" max="0.40" value="0.10" step="0.02" />
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <button id="btnAnalyzeSilence" class="btn" data-i18n="analyze_clip">Analyze Clip</button>
+          <button id="btnCutSilence" class="btn btn-primary" data-i18n="cut_silences">Cut Silences</button>
+        </div>
+      </div>
+    </section>
+
+
+
+    
+
+    
+
+    
+
+    
+    
+
+    <!-- TAB: CUTS & FX -->
+    <section id="tab-fx" class="tab-pane">
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="trans_title">Auto Transitions Between Cuts</span>
+          <span id="transAvail" class="ml-brand-badge">50 listed</span>
+        </div>
+        <div class="form-row">
+          <label class="ml-label" data-i18n="trans_source">مصدر الانتقالات (Transition Source)</label>
+          <div style="display:flex;gap:6px;">
+            <select id="selTransSource" style="flex:1;">
+              <option value="filmimpact" selected>انتقالات FilmImpact الحقيقية (اختياراتك الـ 16)</option>
+              <option value="premiere">انتقالات بريمير (Premiere Pro)</option>
+            </select>
+            <button type="button" id="btnRefreshFilmImpact" class="btn btn-soft" style="padding:4px 8px;white-space:nowrap;" title="إعادة فحص انتقالات FilmImpact المثبتة في بريمير">🔄 فحص</button>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="ml-label" data-i18n="trans_style">شكل الانتقال (Transition Style)</label>
+          <select id="selTransition">
+            <option value="Cross Dissolve">Cross Dissolve - clean &amp; smooth</option>
+            <option value="Film Dissolve">Film Dissolve - cinematic</option>
+            <option value="Morph Cut">Morph Cut - talking-head jump cuts</option>
+            <option value="Dip to Black">Dip to Black</option>
+            <option value="Dip to White">Dip to White</option>
+            <option value="Push">Push</option>
+            <option value="Slide">Slide</option>
+            <option value="Whip">Whip - fast energetic</option>
+            <option value="Cross Zoom">Cross Zoom - dynamic</option>
+            <option value="Additive Dissolve">Additive Dissolve - glow</option>
+            <option value="Cross Dissolve|Film Dissolve|Cross Zoom|Push|Whip">Pro Mix (rotating styles)</option>
+          </select>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label" data-i18n="trans_dur">Duration (sec)</label>
+            <input type="number" id="numTransDur" value="0.5" min="0.1" max="3" step="0.1" />
+          </div>
+          <div class="form-row">
+            <label class="ml-label" data-i18n="trans_track">Video Track</label>
+            <select id="selTransTrack">
+              <option value="-1">All tracks</option>
+              <option value="0">V1</option>
+              <option value="1">V2</option>
+              <option value="2">V3</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="ml-label" data-i18n="trans_coverage">Transition Placement</label>
+          <select id="selTransCoverage">
+            <option value="1" data-i18n="trans_cov_all">Every cut (100%)</option>
+            <option value="0.7" data-i18n="trans_cov_70">Random 70% of cuts (Documentary feel)</option>
+          </select>
+        </div>
+        <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+          <input type="checkbox" id="chkAudioFade" style="width:auto;" />
+          <span data-i18n="trans_audio_fade">Add audio crossfade too (Constant Power)</span>
+        </label>
+        <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+          <input type="checkbox" id="chkSafeNoHandles" style="width:auto;" />
+          <span data-i18n="trans_safe_cut">منع ظهور الأجزاء المقصوصة (Overlay شفاف فوق التقطيعة - بدون Handles)</span>
+        </label>
+        <div class="form-grid-2">
+          <button id="btnAutoTransitions" class="btn btn-primary" data-i18n="trans_apply">Add Transitions Between Cuts</button>
+          <button id="btnRemoveAllTransitions" class="btn btn-soft" data-i18n="trans_remove_all">🗑 مسح كل الانتقالات</button>
+        </div>
+        <div class="ml-muted" style="margin-top:6px;">Works between touching clips on the same track (e.g. after cutting silences). Clips need spare handle frames for long transitions.</div>
+      </div>
+
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title">🎯 الزووم الذكي عند المؤشر (Smart Zoom)</span>
+          <button type="button" id="btnResetZoomFocus" class="btn btn-soft" style="padding:3px 8px;font-size:10.5px;">↺ منتصف الكادر</button>
+        </div>
+        <div class="form-row">
+          <label class="ml-label">اضغط لتحديد نقطة التركيز على الكادر: <strong id="valZoomFocus">50% × 50%</strong></label>
+          <div id="zoomFocusPad" style="position:relative;width:100%;aspect-ratio:16/9;max-height:110px;border-radius:8px;background:linear-gradient(135deg,#0f172a,#1e293b);border:1px solid rgba(148,163,184,0.3);cursor:crosshair;overflow:hidden;">
+            <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(148,163,184,0.2);"></div>
+            <div style="position:absolute;top:50%;left:0;right:0;height:1px;background:rgba(148,163,184,0.2);"></div>
+            <div id="zoomFocusDot" style="position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#DE3831;border:2px solid #fff;box-shadow:0 0 8px rgba(222,56,49,0.8);pointer-events:none;"></div>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">قوة الزووم: <strong id="valZoomScale">135%</strong></label>
+            <input type="range" id="rngZoomScale" min="110" max="250" step="5" value="135" />
+          </div>
+          <div class="form-row">
+            <label class="ml-label">المدة (ثانية)</label>
+            <input type="number" id="numZoomDuration" value="2.5" min="0.5" max="20" step="0.5" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">حركة الزووم</label>
+            <select id="selZoomEase">
+              <option value="smooth" selected>ناعم (Smooth)</option>
+              <option value="fast">سريع (Fast)</option>
+              <option value="gentle">هادئ سينمائي (Gentle)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">تراك الفيديو (-1 = تلقائي)</label>
+            <input type="number" id="numZoomTrack" value="-1" min="-1" max="20" />
+          </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;margin:4px 0 8px;cursor:pointer;">
+          <input type="checkbox" id="chkZoomAdjustment" />
+          <span>تطبيق الزووم عبر Adjustment Layer فوق التراك (اختياري)</span>
+        </label>
+        <div class="form-grid-2">
+          <button id="btnAddZoom" class="btn btn-primary" type="button">🔍 تطبيق الزووم عند المؤشر</button>
+          <button id="btnRemoveSmartZoom" class="btn btn-soft" type="button">🗑 إزالة زووم الكليب</button>
+        </div>
+      </div>
+
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="img_title">🔍 زووم عشوائي على الصور</span>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label" data-i18n="img_zoom">نسبة الزووم (%)</label>
+            <input type="number" id="numImgZoom" value="116" min="105" max="200" step="2" />
+          </div>
+          <div class="form-row">
+            <label class="ml-label" data-i18n="img_drift">الحركة الجانبية (%)</label>
+            <input type="number" id="numImgDrift" value="3" min="0" max="15" step="1" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">تراك الفيديو (-1 = كل التراكات)</label>
+            <input type="number" id="numImgTrack" value="-1" min="-1" max="20" />
+          </div>
+          <div class="form-row" style="display:flex;align-items:flex-end;padding-bottom:6px;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;cursor:pointer;">
+              <input type="checkbox" id="chkImgZoomRandom" checked />
+              <span>اتجاه وحركة عشوائية لكل صورة</span>
+            </label>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <button id="btnAutoZoomImages" class="btn btn-primary" data-i18n="img_apply">🔍 زووم عشوائي لكل الصور</button>
+          <button id="btnRemoveAllAutoZoom" class="btn btn-soft" data-i18n="img_remove_zoom">🗑 إزالة كل الزووم</button>
+        </div>
+        <div class="ml-muted" style="margin-top:6px;">يُطبّق زووم وحركة سينمائية عشوائية على كل الصور (PNG/JPG/WEBP) بدون أي حواف سوداء، مع إمكانية إزالته بضغطة واحدة.</div>
+      </div>
+
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="fx_title">Effects &amp; Looks</span>
+        </div>
+        <div class="form-row">
+          <select id="selEffect">
+            <option value="Gaussian Blur">Gaussian Blur</option>
+            <option value="Directional Blur">Directional Blur</option>
+            <option value="Camera Blur">Camera Blur</option>
+            <option value="Sharpen">Sharpen</option>
+            <option value="Unsharp Mask">Unsharp Mask</option>
+            <option value="Brightness &amp; Contrast">Brightness &amp; Contrast</option>
+            <option value="Black &amp; White">Black &amp; White</option>
+            <option value="Tint">Tint</option>
+            <option value="Mirror">Mirror</option>
+            <option value="Mosaic">Mosaic</option>
+            <option value="Crop">Crop</option>
+            <option value="Lens Distortion">Lens Distortion</option>
+            <option value="Echo">Echo</option>
+            <option value="Ultra Key">Ultra Key (green screen)</option>
+            <option value="Warp Stabilizer">Warp Stabilizer</option>
+          </select>
+        </div>
+        <button id="btnApplyEffect" class="btn btn-primary btn-full" data-i18n="fx_apply">Apply Effect to Selected</button>
+        <div class="ml-label" style="margin-top:10px;">Quick Looks (Lumetri, selected clips)</div>
+        <div class="form-grid-2">
+          <button class="btn btn-soft look-btn" data-look="cinematic">Cinematic</button>
+          <button class="btn btn-soft look-btn" data-look="warm">Warm</button>
+          <button class="btn btn-soft look-btn" data-look="cool">Cool</button>
+          <button class="btn btn-soft look-btn" data-look="vivid">Vivid</button>
+          <button class="btn btn-soft look-btn" data-look="bw">B&amp;W</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: TITLES & LOWER THIRDS -->
+    <section id="tab-gfx" class="tab-pane">
+      <!-- v29: Apply Extracted SRT Highlights & Section Headings directly from Titles tab -->
+      <div class="ml-card" id="gfxSrtSyncCard">
+        <div class="ml-card-header">
+          <span class="ml-card-title">✨ تطبيق الكابشن المميز وعناوين الـ SRT</span>
+          <span id="gfxSrtSyncBadge" class="ml-brand-badge">0 عناوين • 0 مميز</span>
+        </div>
+        <div class="ml-muted" style="margin-bottom:6px;">
+          بعد استخراج الكابشن المميز في تبويب SRT، اختار هنا قالب <b>عناوين الفقرات (Titles)</b> وقالب <b>الكابشن المميز</b> أو فعّل التنويع التلقائي وطبّقهم كلهم دفعة واحدة.
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">📌 قالب العناوين (Titles)</label>
+            <select id="selGfxSyncHeading"></select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">✨ قالب الكابشن المميز</label>
+            <select id="selGfxSyncHighlight"></select>
+          </div>
+        </div>
+        <div style="margin:6px 0;">
+          <button type="button" id="btnUploadHighlightsGfx" class="btn btn-soft btn-full" style="font-size:11px;">📂 رفع ملف كابشن مميز (.txt / .srt / .json)</button>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">وضع قوالب العناوين</label>
+            <select id="selGfxHeadMixMode">
+              <option value="single">قالب واحد محدد</option>
+              <option value="automix">تنويع تلقائي (من القائمة)</option>
+              <option value="custom">محدد (اختر مجموعة قوالب)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">وضع قوالب الكابشن المميز</label>
+            <select id="selGfxHlMixMode">
+              <option value="single">قالب واحد محدد</option>
+              <option value="automix">تنويع تلقائي (من القائمة)</option>
+              <option value="custom">محدد (اختر مجموعة قوالب)</option>
+            </select>
+          </div>
+        </div>
+        <div id="gfxHeadCustomPoolBox" class="ml-pool-box"></div>
+        <div id="gfxHlCustomPoolBox" class="ml-pool-box"></div>
+        <input type="checkbox" id="chkGfxSyncMixHeadings" style="display:none;" />
+        <input type="checkbox" id="chkGfxSyncMixHl" style="display:none;" />
+        <button type="button" id="btnGfxApplySrtAll" class="btn btn-primary btn-full" style="margin-top:6px;">🚀 تطبيق الكابشن المميز والعناوين على التايم لاين</button>
+      </div>
+
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="gfx_title">Titles &amp; Lower Thirds</span>
+          <span id="gfxCount" class="ml-brand-badge">80 styles</span>
+        </div>
+        <div class="form-grid-2">
+          <button id="gfxKindTitle" class="btn">Titles (30)</button>
+          <button id="gfxKindLower" class="btn btn-primary">Lower Thirds (50)</button>
+        </div>
+        <div class="form-row" style="margin-top:8px;"><input type="text" id="gfxText" value="ميديا لاب" placeholder="Main text" /></div>
+        <div class="form-row"><input type="text" id="gfxSub" value="" placeholder="نص فرعي اختياري (يُخفى تلقائياً عند تفعيل بدون عناصر جانبية)" /></div>
+        <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin:4px 0 6px;cursor:pointer;">
+          <input type="checkbox" id="chkGfxNoSide" checked style="width:auto;" />
+          <span>🚫 بدون عناصر جانبية أو نص فرعي في القوالب (افتراضي)</span>
+        </label>
+        <div class="form-row">
+          <label class="ml-label" data-i18n="gfx_pos_label">Lower-Third Position</label>
+          <select id="gfxPos">
+            <option value="right" data-i18n="gfx_pos_right">Right (يمين)</option>
+            <option value="center" data-i18n="gfx_pos_center">Center (في النص)</option>
+            <option value="left" data-i18n="gfx_pos_left">Left (شمال)</option>
+          </select>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">Font (any installed font)</label>
+            <input type="text" id="gfxFont" list="gfxFonts" value="Segoe UI" />
+            <datalist id="gfxFonts"></datalist>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">Duration (sec)</label>
+            <input type="number" id="gfxDur" value="5" min="2" max="30" step="0.5" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">Size</label>
+            <select id="gfxRes">
+              <option value="1920x1080">1920x1080 (HD)</option>
+              <option value="3840x2160">3840x2160 (4K)</option>
+              <option value="1080x1920">1080x1920 (Vertical)</option>
+              <option value="1080x1080">1080x1080 (Square)</option>
+              <option value="1280x720">1280x720</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">Frame rate</label>
+            <select id="gfxFps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">Video track (0 = V1)</label>
+            <select id="gfxTrack" class="track-select"><option value="0">V1</option><option value="1" selected>V2</option><option value="2">V3</option><option value="3">V4</option><option value="4">V5</option><option value="5">V6</option></select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">Colors (optional)</label>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <input type="color" id="gfxC1" value="#F5B700" style="padding:0;width:34px;" />
+              <input type="color" id="gfxC2" value="#0B1220" style="padding:0;width:34px;" />
+              <input type="color" id="gfxC3" value="#FFFFFF" style="padding:0;width:34px;" />
+              <button id="btnGfxResetColors" class="btn">Reset</button>
+            </div>
+          </div>
+        </div>
+        <div class="ml-muted">Hover a card to preview the animation. Arabic text is supported (layouts mirror automatically).</div>
+      </div>
+
+      <div class="form-row" style="margin:2px 0 6px;"><input type="text" id="gfxSearch" placeholder="ابحث برقم القالب (مثلاً #12) أو الاسم..." /></div>
+      <div id="gfxGrid" class="gfx-grid"></div>
+
+      <div class="ml-card gfx-footer">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <div id="gfxSelected" class="ml-label" style="margin:0;">Pick a style</div>
+          <strong id="gfxProgressPct" style="font-size:11px;color:#DE3831;"></strong>
+        </div>
+        <div class="gfx-progress"><div id="gfxProgress"></div></div>
+        <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+          <input type="checkbox" id="chkGfxInstantAdd" checked style="width:auto;" />
+          <span>⚡ إضافة فورية للتايم لاين عند الضغط على أي قالب</span>
+        </label>
+        <div class="form-grid-2">
+          <button id="btnAddGraphic" class="btn btn-primary" data-i18n="gfx_add">➕ إضافة للتايم لاين</button>
+          <button id="btnUpdateGraphic" class="btn btn-soft" data-i18n="gfx_update">✏️ تعديل الكليب المحدد</button>
+        </div>
+        <button id="btnRenderDragGraphic" class="btn btn-full" style="margin-top:6px;" data-i18n="gfx_render_drag">📥 إرسال لـ Project Bin (للسحب من بريمير)</button>
+        <button id="btnApplySelectedToHighlights" class="btn btn-soft btn-full" style="margin-top:6px;" data-i18n="gfx_apply_hl">✨ تطبيق القالب المختار على الكابشن المميز</button>
+        <div id="gfxDragBox" style="display:none;margin-top:8px;padding:8px;border:1px dashed #DE3831;border-radius:8px;background:var(--primary-red-light);cursor:grab;" draggable="true">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span id="gfxDragLabel" style="font-size:11px;font-weight:700;color:#DE3831;">✋ اسحب القالب للتايم لاين</span>
+            <button id="btnOpenGfxFolder" type="button" class="btn" style="padding:3px 7px;font-size:10px;">📂 فتح المجلد</button>
+          </div>
+        </div>
+        <div class="ml-muted" style="margin-top:6px;">Rendered locally with FFmpeg as a transparent ProRes 4444 clip and placed at the playhead. To change the text, render again.</div>
+      </div>
+    </section>
+
+    
+
+    <!-- TAB 8: SRT SUBTITLES + VOICE-TO-SRT + SPECIAL HIGHLIGHT CAPTIONS -->
+    <section id="tab-srt" class="tab-pane">
+      <!-- Voice to SRT Card (Open-Source Whisper Tiny ONLY + Mandatory Script Auto-Correction) -->
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="voice_srt_title">🎙 تفريغ الصوت لـ SRT (Whisper مفتوح المصدر)</span>
+          <span id="voiceSrtStatus" class="ml-brand-badge">Whisper Tiny</span>
+        </div>
+        <div class="form-row">
+          <label class="ml-label" data-i18n="voice_pick_label">1) ملف الصوت أو الفيديو (.mp3, .wav, .m4a, .mp4)</label>
+          <input type="file" id="inpVoiceFile" accept="audio/*,video/*" style="padding:4px;" />
+        </div>
+        <div class="form-row">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+            <label class="ml-label" style="margin:0;">2) اسكريبت الفويس الأصلي <span style="color:#DE3831;">(إجباري للتصحيح التلقائي)</span></label>
+            <label class="btn btn-soft" style="padding:2px 8px;font-size:11px;cursor:pointer;margin:0;">
+              📘 رفع ملف Word (.docx)
+              <input type="file" id="inpScriptFile" accept=".docx,.txt" style="display:none;" />
+            </label>
+          </div>
+          <textarea id="txtVoiceScript" rows="4" style="width:100%;font-size:11px;" placeholder="ارفع ملف Word (.docx) أو الصق اسكريبت الفويس الأصلي هنا — لا يمكن بدء التفريغ بدونه، وسيتم تصحيح نص Whisper تلقائياً بناءً عليه مع الحفاظ على التوقيتات الدقيقة..."></textarea>
+        </div>
+        <div class="form-row">
+          <label class="ml-label">3) محرك تفريغ الصوت (STT Engine)</label>
+          <select id="selVoiceEngine">
+            <option value="whisper-tiny" selected>🎙 مفتوح المصدر محلي — Whisper Tiny (افتراضي)</option>
+            <option value="groq-whisper">⚡ Groq Whisper Large v3 Turbo (سريع جداً — بمفتاح Groq)</option>
+          </select>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label" data-i18n="voice_lang_label">لغة الكلام</label>
+            <select id="selVoiceLang">
+              <option value="ar">العربية (Arabic)</option>
+              <option value="en">English</option>
+              <option value="auto">تلقائي (Auto)</option>
+            </select>
+          </div>
+          <div class="form-row" style="display:flex;align-items:flex-end;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;margin:4px 0 6px;cursor:pointer;">
+              <input type="checkbox" id="chkAutoProofreadAfterSrt" checked style="width:auto;" />
+              <span>⚡ تدقيق لغوي ذكي تلقائي فور انتهاء التفريغ</span>
+            </label>
+            <button id="btnTranscribeVoice" class="btn btn-primary btn-full" data-i18n="voice_btn">🎙 تفريغ وتصحيح بالاسكريبت</button>
+          </div>
+        </div>
+        <div id="voiceEngineHint" class="ml-muted">يفرّغ الصوت محلياً بـ Whisper Tiny (مفتوح المصدر بدون Gemini) ثم يصحّح الكلمات تلقائياً من الاسكريبت الأصلي.</div>
+      </div>
+
+      <!-- SRT Editor & Import Card -->
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="srt_title">SRT Subtitles</span>
+          <span id="srtInfo" class="ml-brand-badge">0 cues</span>
+        </div>
+        <div class="form-row">
+          <label class="ml-label">SRT file path</label>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="txtSrtPath" placeholder="D:\subtitles\video.srt" />
+            <button id="btnBrowseSrt" class="btn btn-soft">Browse</button>
+            <button id="btnLoadSrt" class="btn">Load</button>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="ml-label">...or paste SRT text</label>
+          <textarea id="txtSrtContent" rows="5" style="width:100%;font-family:monospace;font-size:11px;" placeholder="1&#10;00:00:01,000 --> 00:00:03,000&#10;Hello world"></textarea>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">Time offset (sec)</label>
+            <input type="number" id="numSrtOffset" value="0" step="0.1" />
+          </div>
+          <label class="ml-muted" style="display:flex;gap:6px;align-items:center;">
+            <input type="checkbox" id="chkSrtAtPlayhead" style="width:auto;" />
+            <span>Start at playhead</span>
+          </label>
+        </div>
+        <div class="form-grid-2" style="margin-bottom:6px;">
+          <button id="btnProofreadAi" class="btn btn-primary btn-full" data-i18n="srt_proof_ai">⚡ تدقيق لغوي ذكي سريع (Smart Pool)</button>
+        </div>
+        <div id="proofreadProgressWrap" style="display:none;margin:4px 0 8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:3px;">
+            <span id="proofreadProgressLabel" class="ml-muted" style="margin:0;">جاري التدقيق اللغوي...</span>
+            <strong id="proofreadProgressPct" style="color:#DE3831;">0%</strong>
+          </div>
+          <div class="gfx-progress" style="margin:0;"><div id="proofreadProgressBar" style="width:0%;"></div></div>
+        </div>
+        <div class="form-grid-2">
+          <button id="btnImportSrt" class="btn btn-primary" data-i18n="srt_import">Import as Captions</button>
+          <button id="btnSaveSrtFile" class="btn" data-i18n="srt_save">⬇ حفظ ملف SRT</button>
+        </div>
+      </div>
+
+      
+      <!-- MediaLab SRT Studio Tools (Regroup + Cue Organizer + Find/Replace + Multi-Export) -->
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title">🛠 أدوات MediaLab SRT المتكاملة</span>
+          <span class="ml-brand-badge">Pro Tools</span>
+        </div>
+
+        <label class="ml-label" style="display:block;margin-bottom:6px;"><input type="checkbox" id="chkSrtProgressive" checked> إظهار كل كلمة أول ما تتقال (شغّله قبل التفريغ)</label>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">عدد الكلمات في السطر (1–12)</label>
+            <input type="number" id="numSrtWordsPerLine" value="5" min="1" max="12" step="1" />
+          </div>
+          <div class="form-row" style="display:flex;align-items:flex-end;">
+            <button id="btnSrtRegroup" class="btn btn-soft btn-full">✂️ إعادة تقسيم السطور</button>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <button id="btnSrtFixOverlaps" class="btn">🔧 إصلاح التداخلات</button>
+          <button id="btnSrtCleanHallucinations" class="btn">🧹 تنظيف الهلوسات</button>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">إزاحة التوقيتات (ثانية ±)</label>
+            <input type="number" id="numSrtShiftSec" value="0.0" step="0.1" />
+          </div>
+          <div class="form-row" style="display:flex;align-items:flex-end;">
+            <button id="btnSrtApplyShift" class="btn btn-full">⏱ تطبيق الإزاحة</button>
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <input type="text" id="txtSrtFind" placeholder="بحث عن..." />
+          <input type="text" id="txtSrtReplace" placeholder="استبدال بـ..." />
+          <button id="btnSrtReplaceAll" class="btn btn-soft">استبدال الكل</button>
+        </div>
+
+        <div class="form-grid-3">
+          <button id="btnExportVtt" class="btn">⬇ VTT</button>
+          <button id="btnExportTxt" class="btn">⬇ TXT صافي</button>
+          <button id="btnExportSrtXml" class="btn btn-soft">🎬 Premiere XML</button>
+        </div>
+      </div>
+
+      <!-- Special Highlight Captions (الكابشن المميز) -->
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="hl_title">✨ الكابشن المميز (MediaLab SRT)</span>
+          <span id="hlCountBadge" class="ml-brand-badge">0 جملة</span>
+        </div>
+
+        <div class="ml-label" style="margin-bottom:2px;">الفئات المطلوبة (7 فئات بألوان MediaLab SRT):</div>
+        <div id="hlCatFilters" class="lib-cat-pills">
+          <button type="button" class="lib-pill active" data-cat="numbers" style="border-color:#38BDF8;">🔢 أرقام</button>
+          <button type="button" class="lib-pill active" data-cat="measurements" style="border-color:#A855F7;">📏 قياسات</button>
+          <button type="button" class="lib-pill active" data-cat="prices" style="border-color:#10B981;">💰 أسعار</button>
+          <button type="button" class="lib-pill active" data-cat="people" style="border-color:#F59E0B;">👤 شخصيات</button>
+          <button type="button" class="lib-pill active" data-cat="places_brands" style="border-color:#EC4899;">📍 أماكن وعلامات</button>
+          <button type="button" class="lib-pill active" data-cat="key_concept" style="border-color:#06B6D4;">✨ عبارات مميزة</button>
+          <button type="button" class="lib-pill active" data-cat="section_heading" style="border-color:#DE3831;">📌 عناوين فقرات</button>
+        </div>
+
+        <div class="form-grid-2">
+          <button id="btnExtractHighlightsAi" class="btn btn-primary" data-i18n="hl_extract_ai">✨ استخراج بـ Gemini</button>
+          <button id="btnAddManualHighlight" type="button" class="btn btn-soft">➕ إضافة جملة يدوياً</button>
+        </div>
+
+        <div id="hlList" style="max-height:220px;overflow-y:auto;margin-top:4px;display:flex;flex-direction:column;gap:6px;">
+          <div class="ml-muted">اضغط "استخراج بـ Gemini" بعد تحميل أو تفريغ الـ SRT لاستخراج الكابشن المميز بمدة 4 ثواني تلقائياً بدون تداخل.</div>
+        </div>
+
+        <div class="form-grid-2" style="margin-top:4px;">
+          <div class="form-row">
+            <label class="ml-label" data-i18n="hl_tpl_label">✨ قالب الكابشن المميز</label>
+            <select id="selHighlightStyle"></select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">📌 قالب عناوين الفقرات (Title)</label>
+            <select id="selHeadingStyle"></select>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="ml-label">المدة (ثانية — افتراضي 4s)</label>
+          <input type="number" id="numHlDuration" value="4.0" min="1.5" max="15" step="0.5" />
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">مكان القالب (Position)</label>
+            <select id="selHlPos">
+              <option value="right">يمين (Right)</option>
+              <option value="center">في النص (Center)</option>
+              <option value="left">شمال (Left)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label" data-i18n="hl_track_label">تراك الفيديو</label>
+            <select id="numHlTrack" class="track-select">
+              <option value="0">V1</option>
+              <option value="1" selected>V2</option>
+              <option value="2">V3</option>
+              <option value="3">V4</option>
+              <option value="4">V5</option>
+              <option value="5">V6</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="margin:6px 0;">
+          <button type="button" id="btnUploadHighlightsSrt" class="btn btn-soft btn-full" style="font-size:11px;">📂 رفع ملف كابشن مميز (.txt / .srt / .json)</button>
+          <input type="file" id="inpUploadHighlights" accept=".txt,.srt,.json" style="display:none;" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">وضع قوالب الكابشن المميز</label>
+            <select id="selHlMixMode">
+              <option value="single">قالب واحد محدد</option>
+              <option value="automix">تنويع تلقائي (من القائمة)</option>
+              <option value="custom">محدد (اختر مجموعة قوالب)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">وضع قوالب عناوين الفقرات</label>
+            <select id="selHeadingMixMode">
+              <option value="single">قالب واحد محدد</option>
+              <option value="automix">تنويع تلقائي (من القائمة)</option>
+              <option value="custom">محدد (اختر مجموعة قوالب)</option>
+            </select>
+          </div>
+        </div>
+        <div id="hlCustomPoolBox" class="ml-pool-box"></div>
+        <div id="headCustomPoolBox" class="ml-pool-box"></div>
+        <input type="checkbox" id="chkHlAutoMix" style="display:none;" />
+        <input type="checkbox" id="chkHeadingAutoMix" style="display:none;" />
+
+        <div id="hlProgressHeader" style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin:4px 0 2px;">
+          <span id="hlProgressLabel" class="ml-muted" style="margin:0;">جاهز</span>
+          <strong id="hlProgressPct" style="color:#DE3831;">0%</strong>
+        </div>
+        <div class="gfx-progress" style="margin:2px 0 6px;"><div id="hlProgress"></div></div>
+        <button id="btnApplyHighlights" class="btn btn-primary btn-full" data-i18n="hl_apply">🚀 تطبيق الكابشن المميز في قوالب الإضافة على التايم لاين (4 ثواني)</button>
+
+        <div class="form-grid-3">
+          <button id="btnExportHlSrt" type="button" class="btn">⬇ مميز SRT</button>
+          <button id="btnExportHlAss" type="button" class="btn">⬇ مميز ASS</button>
+          <button id="btnExportHlXml" type="button" class="btn btn-soft">🎬 مميز XML</button>
+        </div>
+      </div>
+    </section>
+  
+    <!-- TAB: MY VISUAL CREATIVE LIBRARY (مكتبتي الشاملة بالمعاينة الحية) -->
+    <section id="tab-lib" class="tab-pane">
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title">📚 مكتبتي (بمعاينة حية لكل قسم)</span>
+          <span id="libCountBadge" class="ml-brand-badge">جاهز</span>
+        </div>
+
+        <!-- Section Pills (Transitions, Backgrounds, Colors, MOGRT, + Custom Sections) -->
+        <div id="libSectionBar" class="lib-sec-bar"></div>
+
+        <!-- Add Custom Section Box (hidden until + قسم جديد clicked) -->
+        <div id="libNewSecBox" style="display:none;padding:8px;border:1px dashed var(--primary-red);border-radius:8px;background:var(--primary-red-light);gap:6px;flex-direction:column;">
+          <div style="font-size:10.5px;font-weight:700;color:var(--primary-red);">إنشاء قسم جديد داخل مكتبتك:</div>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="inpNewSecIcon" value="⭐" style="width:48px;text-align:center;" title="أيقونة" />
+            <input type="text" id="inpNewSecName" placeholder="اسم القسم (مثلاً: مؤثرات، إطارات، لوجوهات...)" />
+          </div>
+          <div class="form-grid-2">
+            <button type="button" id="btnCreateNewSec" class="btn btn-primary">✔ إنشاء القسم</button>
+            <button type="button" id="btnCancelNewSec" class="btn">إلغاء</button>
+          </div>
+        </div>
+
+        <!-- Quick Add Item to Current Section (Collapsible) -->
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" id="btnToggleLibAdd" class="btn btn-soft btn-full">➕ إضافة ملف / عنصر جديد داخل هذا القسم</button>
+          <button type="button" id="btnDeleteCustomSec" class="btn" style="display:none;padding:6px 8px;" title="حذف هذا القسم المخصص">🗑</button>
+        </div>
+
+        <div id="libAddDrawer" style="display:none;flex-direction:column;gap:7px;padding-top:4px;border-top:1px solid var(--border-color);">
+          <div class="form-grid-2">
+            <input type="text" id="libName" placeholder="اسم العنصر (اختياري)" />
+            <select id="libTrack" class="track-select" title="التراك">
+              <option value="0">تراك V1</option>
+              <option value="1" selected>تراك V2</option>
+              <option value="2">تراك V3</option>
+              <option value="3">تراك V4</option>
+              <option value="4">تراك V5</option>
+              <option value="5">تراك V6</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="libFilePath" placeholder="اختر ملفات أو الصق المسار (MP4, MOV, PNG, JPG, GIF, MOGRT)..." />
+            <label class="btn btn-soft" style="cursor:pointer;white-space:nowrap;margin:0;" title="اختيار ملف أو عدة ملفات معاً">
+              📂 ملفات
+              <input type="file" id="libFileInput" multiple style="display:none;" accept=".mp4,.mov,.avi,.webm,.mkv,.png,.jpg,.jpeg,.webp,.gif,.mogrt,.wav,.mp3" />
+            </label>
+            <button type="button" id="btnLibImportFolder" class="btn btn-soft" style="white-space:nowrap;" title="استيراد كل الملفات من مجلد كامل">📁 مجلد</button>
+          </div>
+          <div id="libMultiInfo" class="ml-muted" style="display:none;font-size:10px;"></div>
+          <button type="button" id="btnLibAdd" class="btn btn-primary btn-full">💾 حفظ وإضافة للقسم الحالي</button>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 1: CREATIVE TRANSITIONS (19 Built-in + User-Added Transitions) -->
+      <div id="libPaneTransitions" class="sub-pane active">
+        
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title">✨ انتقالات إبداعية (Creative Overlays)</span>
+          <span class="ml-brand-badge">19 تصميم</span>
+        </div>
+        <div class="ml-muted" style="margin-bottom:8px;">انتقالات شفافة تتحط فوق التقطيعة مباشرة — بدون Handles ولا تظهر الأجزاء المقصوصة نهائياً. مرر الماوس على أي كارت للمعاينة.</div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">طريقة التطبيق</label>
+            <select id="ctMode">
+              <option value="single">التصميم المختار على التقطيعات</option>
+              <option value="mix">خلطة 6 تصاميم بالتبديل</option>
+              <option value="all">تصميم مختلف لكل تقطيعة</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">نسبة التوزيع</label>
+            <select id="ctCoverage">
+              <option value="1">كل التقطيعات (100%)</option>
+              <option value="0.7" selected>عشوائي 70% (دوكيمنتري)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row"><label class="ml-label">المدة (ثانية)</label><input type="number" id="ctDur" value="0.6" min="0.3" max="2" step="0.1" /></div>
+          <div class="form-row"><label class="ml-label">تراك الفيديو (0=V1, 1=V2)</label><select id="ctBase" class="track-select"><option value="0" selected>V1</option><option value="1">V2</option><option value="2">V3</option><option value="3">V4</option><option value="4">V5</option><option value="5">V6</option></select></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row"><label class="ml-label">تراك الانتقالات فوقه (1=V2, 2=V3)</label><select id="ctOverlay" class="track-select"><option value="0">V1</option><option value="1" selected>V2</option><option value="2">V3</option><option value="3">V4</option><option value="4">V5</option><option value="5">V6</option></select></div>
+          <div class="form-row">
+            <label class="ml-label">الدقة</label>
+            <select id="ctRes"><option value="1920x1080">1920x1080</option><option value="1280x720">1280x720 (أسرع)</option><option value="1080x1920">1080x1920 (Reels)</option></select>
+          </div>
+        </div>
+        <div class="gfx-progress" style="margin:6px 0;"><div id="ctProgress"></div></div>
+        <div class="form-grid-2">
+          <button id="btnCtApplyCuts" class="btn btn-primary">✨ إضافة على التقطيعات</button>
+          <button id="btnCtRemoveAll" class="btn btn-soft">🗑 مسح كل الانتقالات</button>
+        </div>
+        <button id="btnCtAtPlayhead" class="btn btn-full" style="margin-top:6px;">➕ إضافة واحدة عند المؤشر</button>
+      </div>
+      <div class="form-row" style="margin:2px 0 6px;"><input type="text" id="ctSearch" placeholder="ابحث برقم الانتقال (مثلاً #5) أو الاسم..." /></div>
+      <div id="ctGrid" class="gfx-grid"></div>
+    
+        <div class="ml-card" id="libCustomTransWrap" style="display:none;">
+          <div class="ml-card-header">
+            <span class="ml-card-title">✨ انتقالاتك المضافة</span>
+            <span id="libCustomTransCount" class="ml-brand-badge">0</span>
+          </div>
+          <div id="libCustomTransGrid" class="lib-visual-grid"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 2: BACKGROUNDS (8 Built-in Animated Canvas Backgrounds + User-Added Backgrounds) -->
+      <div id="libPaneBackgrounds" class="sub-pane">
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title">🖼 خلفيات جاهزة متحركة (مرر الماوس للمعاينة)</span>
+            <span class="ml-brand-badge">8 خلفيات</span>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label class="ml-label">مدة الخلفية (ثانية)</label>
+              <input type="number" id="numBgDur" value="6" min="2" max="60" step="1" />
+            </div>
+            <div class="form-row">
+              <label class="ml-label">تراك الفيديو</label>
+              <select id="selBgTrack" class="track-select">
+                <option value="0" selected>V1</option>
+                <option value="1">V2</option>
+                <option value="2">V3</option>
+                <option value="3">V4</option>
+              </select>
+            </div>
+          </div>
+          <div class="gfx-progress" style="margin:2px 0;"><div id="bgProgress" style="height:100%;width:0%;background:#DE3831;transition:width .15s;"></div></div>
+          <div id="bgBuiltinGrid" class="lib-visual-grid"></div>
+        </div>
+
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title">🖼 خلفياتك المضافة</span>
+            <span id="libBgCustomCount" class="ml-brand-badge">0</span>
+          </div>
+          <div id="libBgCustomGrid" class="lib-visual-grid"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 3: MOGRT (Folder Scanner + User-Added MOGRTs) -->
+      <div id="libPaneMogrt" class="sub-pane">
+        
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="mogrt_title">My MOGRT Library</span>
+          <button id="btnScanMogrt" class="btn btn-soft" data-i18n="scan_folder">Scan Folder</button>
+        </div>
+        <div class="form-row">
+          <label class="ml-label" data-i18n="mogrt_folder">Local MOGRT Folder Path</label>
+          <input type="text" id="txtMogrtFolder" placeholder="e.g. D:\Assets\MOGRT" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <input type="text" id="txtMogrtSearch" data-i18n-ph="mogrt_search" placeholder="Search MOGRT..." />
+          </div>
+          <div class="form-row">
+            <select id="numMogrtTrack" class="track-select"><option value="0">V1</option><option value="1" selected>V2</option><option value="2">V3</option><option value="3">V4</option><option value="4">V5</option><option value="5">V6</option></select>
+          </div>
+        </div>
+        <div id="mogrtResults" class="media-grid"></div>
+      </div>
+    
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title">📦 موجرت مضافة يدوياً</span>
+            <span id="libMogrtCustomCount" class="ml-brand-badge">0</span>
+          </div>
+          <div id="libMogrtCustomGrid" class="lib-visual-grid"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 4: GENERIC VISUAL GRID (Colors/LUT + Any Custom User Section) -->
+            <!-- SUB-VIEW: PHOTO TEMPLATES STUDIO (v29 inside My Library - 20 Templates, 1-6 Photos) -->
+      <div id="libPanePhotos" class="sub-pane">
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title">🖼 قوالب الصور التلقائية</span>
+            <span id="photoCountBadge" class="ml-brand-badge">0 / 1 صور</span>
+          </div>
+          <div class="ml-muted" style="margin-bottom:8px;">
+            اختار عدد الصور (من 1 لـ 6)، حمّلها من جهازك أو اعمل <b>Ctrl+V</b> (لصق مباشر) — الإضافة بتظبط المقاسات تلقائياً!
+          </div>
+
+          <div class="form-row">
+            <label class="ml-label"><span>عدد الصور في القالب</span><span id="photoModeHint" class="ml-muted">قوالب صورة واحدة</span></label>
+            <div class="photo-count-bar" id="photoCountBar">
+              <button type="button" class="photo-cnt-btn active" data-cnt="1">1 صورة</button>
+              <button type="button" class="photo-cnt-btn" data-cnt="2">2 صور</button>
+              <button type="button" class="photo-cnt-btn" data-cnt="3">3 صور</button>
+              <button type="button" class="photo-cnt-btn" data-cnt="4">4 صور</button>
+              <button type="button" class="photo-cnt-btn" data-cnt="5">5 صور</button>
+              <button type="button" class="photo-cnt-btn" data-cnt="6">6 صور</button>
+            </div>
+          </div>
+
+          <div class="form-grid-2" style="margin-bottom:6px;">
+            <label class="btn btn-soft" style="cursor:pointer;text-align:center;margin:0;">
+              📂 تحميل صور من الجهاز
+              <input type="file" id="inpPhotoFiles" multiple accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp" style="display:none;" />
+            </label>
+            <button type="button" id="btnPhotoPasteClip" class="btn btn-primary">📋 لصق صورة (Ctrl+V)</button>
+          </div>
+
+          <div id="photoSlotsBar" class="photo-slots-bar">
+            <div class="photo-slot-empty">اضغط "📂 تحميل صور" أو "📋 لصق صورة" لإضافة الصور هنا</div>
+          </div>
+
+          <div class="photo-preview-wrap">
+            <canvas id="photoPreviewCanvas" width="480" height="270"></canvas>
+          </div>
+
+          <div class="form-row" style="margin-top:6px;">
+            <input type="text" id="inpPhotoCaption" placeholder="عنوان أو وصف اختياري على القالب..." />
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label class="ml-label">المدة (ثانية)</label>
+              <input type="number" id="numPhotoDur" value="5" min="2" max="30" step="0.5" />
+            </div>
+            <div class="form-row">
+              <label class="ml-label">التراك</label>
+              <select id="selPhotoTrack" class="track-select">
+                <option value="0">V1</option>
+                <option value="1" selected>V2</option>
+                <option value="2">V3</option>
+                <option value="3">V4</option>
+                <option value="4">V5</option>
+                <option value="5">V6</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="gfx-progress" style="margin:6px 0;"><div id="photoProgress"></div></div>
+
+          <div class="form-grid-2">
+            <button type="button" id="btnRenderPhotoTpl" class="btn btn-primary">🎬 إدراج القالب على التايم لاين</button>
+            <button type="button" id="btnClearPhotoSlots" class="btn">🗑 مسح الصور</button>
+          </div>
+        </div>
+
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title">✨ اختر شكل القالب (15 تصميم)</span>
+            <span id="photoTplSelectedBadge" class="ml-brand-badge">#1 إطار سينمائي</span>
+          </div>
+          <div id="photoTplGrid" class="photo-tpl-grid"></div>
+        </div>
+      </div>
+
+      <!-- SUB-PANE: LIKE & SUBSCRIBE STUDIO (v38) -->
+      <div id="libPaneLikeSub" class="sub-pane">
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title">🔔 لايك وسبسكرايب احترافي (8 تصميم شفاف)</span>
+            <span id="likeSubCountBadge" class="ml-brand-badge">8 تصميم</span>
+          </div>
+
+          <div class="photo-preview-wrap" style="margin-bottom:8px;">
+            <canvas id="likeSubPreviewCanvas" width="640" height="360"></canvas>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label class="ml-label">اسم القناة / النص</label>
+              <input type="text" id="inpLikeSubName" value="MediaLab" placeholder="اسم قناتك..." />
+            </div>
+            <div class="form-row">
+              <label class="ml-label">لغة الأزرار</label>
+              <select id="selLikeSubLang">
+                <option value="ar" selected>العربية (أعجبني / اشترك)</option>
+                <option value="en">English (Like / Subscribe)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-3">
+            <div class="form-row">
+              <label class="ml-label">المكان</label>
+              <select id="selLikeSubPos">
+                <option value="bottom-center" selected>أسفل في النص</option>
+                <option value="bottom-right">أسفل يمين</option>
+                <option value="bottom-left">أسفل شمال</option>
+                <option value="top-right">أعلى يمين</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label class="ml-label">المدة (ث)</label>
+              <input type="number" id="numLikeSubDur" value="4" min="2" max="10" step="0.5" />
+            </div>
+            <div class="form-row">
+              <label class="ml-label">تراك الفيديو</label>
+              <select id="selLikeSubTrack" class="track-select">
+                <option value="0">V1</option>
+                <option value="1" selected>V2</option>
+                <option value="2">V3</option>
+                <option value="3">V4</option>
+                <option value="4">V5</option>
+                <option value="5">V6</option>
+              </select>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin:4px 0 2px;">
+            <span id="likeSubProgressLabel" class="ml-muted" style="margin:0;">اختر تصميماً واضغط إدراج (شفاف ProRes 4444)</span>
+            <strong id="likeSubProgressPct" style="color:#DE3831;">0%</strong>
+          </div>
+          <div class="gfx-progress" style="margin:2px 0 6px;"><div id="likeSubProgress"></div></div>
+
+          <button type="button" id="btnRenderLikeSub" class="btn btn-primary btn-full">🎬 إدراج لايك وسبسكرايب على التايم لاين</button>
+        </div>
+
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title">✨ اختر الشكل (12 تصميم متحرك)</span>
+            <span id="likeSubSelectedBadge" class="ml-brand-badge">#1 YouTube Pro Pill</span>
+          </div>
+          <div id="likeSubTplGrid" class="photo-tpl-grid"></div>
+        </div>
+
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title">📂 ملفات لايك وسبسكرايب الخاصة بك</span>
+            <span id="libLikeSubCustomCount" class="ml-brand-badge">0</span>
+          </div>
+          <div id="libLikeSubCustomGrid" class="lib-visual-grid"></div>
+        </div>
+      </div>
+
+<div id="libPaneCustom" class="sub-pane">
+        <div class="ml-card">
+          <div class="ml-card-header">
+            <span class="ml-card-title" id="libCustomPaneTitle">🎨 ألوان / LUT</span>
+            <span id="libCustomPaneCount" class="ml-brand-badge">0</span>
+          </div>
+          <input type="text" id="libSearch" placeholder="ابحث داخل هذا القسم..." />
+          <div id="libCustomPaneGrid" class="lib-visual-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: MEDIA (PASTE + STOCK COMBINED CLEANLY) -->
+    <section id="tab-media" class="tab-pane">
+      <div class="ml-card" style="padding:8px;">
+        <div class="sub-tabs" id="mediaSubTabs">
+          <button type="button" class="sub-tab-btn active" data-sub="mediaPastePane">📋 لصق سريع (Paste)</button>
+          <button type="button" class="sub-tab-btn" data-sub="mediaStockPane">🌐 مكتبة ستوك (Stock)</button>
+        </div>
+      </div>
+      <div id="mediaPastePane" class="sub-pane active">
+        
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="paste_title">Instant Paste (Image / PNG / GIF)</span>
+        </div>
+        <div id="pasteZone" class="paste-zone">
+          <div style="font-size:20px;margin-bottom:4px;">📋</div>
+          <div style="font-weight:700;color:var(--primary-red);" data-i18n="paste_cta">Click to Paste from Clipboard (or Ctrl+V)</div>
+          <div class="ml-muted" style="margin-top:4px;" data-i18n="paste_sub">Auto-saves inside MediaLab_Assets & inserts at Playhead</div>
+        </div>
+        <div class="form-row">
+          <label class="ml-label" data-i18n="paste_track">Insert on Video Track (1 = V2)</label>
+          <select id="numPasteTrack" class="track-select"><option value="0">V1</option><option value="1" selected>V2</option><option value="2">V3</option><option value="3">V4</option><option value="4">V5</option><option value="5">V6</option></select>
+        </div>
+        <div id="recentPastes" class="media-grid"></div>
+      </div>
+    
+      </div>
+      <div id="mediaStockPane" class="sub-pane">
+      <!-- External Stock Sites Bridge (Hidden until unlocked) -->
+      <div class="ml-card" id="cardExtStockBridge" style="display:none;">
+        <div class="ml-card-header">
+          <span class="ml-card-title">🌉 جسر مواقع الفوتج والمراقب التلقائي (Motion Array / Artlist)</span>
+          <span id="watchBridgeBadge" class="ml-brand-badge">⚪ متوقف</span>
+        </div>
+
+        <div class="form-row">
+          <label class="ml-label">1) ابحث (عربي أو إنجليزي) وافتح الموقع مباشرة بمتصفحك</label>
+          <input type="text" id="inpExtStockQuery" placeholder="اكتب كلمة البحث بالعربي أو الإنجليزي (مثلاً: مدينة بالليل، فضاء)..." />
+        </div>
+
+        <div class="form-grid-2" style="margin-bottom:6px;">
+          <button type="button" class="btn btn-soft ext-stock-btn" data-site="motionarray">🎬 Motion Array ↗</button>
+          <button type="button" class="btn btn-soft ext-stock-btn" data-site="artlist">🎥 Artlist ↗</button>
+          <button type="button" class="btn ext-stock-btn" data-site="envato">⚡ Envato Elements ↗</button>
+          <button type="button" class="btn ext-stock-btn" data-site="mixkit">🆓 Mixkit ↗</button>
+          <button type="button" class="btn ext-stock-btn" data-site="storyblocks">🎞 Storyblocks ↗</button>
+          <button type="button" class="btn ext-stock-btn" data-site="freepik">✨ Freepik Video ↗</button>
+        </div>
+
+        <div class="form-row">
+          <label class="ml-label">2) مجلد التحميلات المُراقَب (Downloads Watch Folder)</label>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="txtWatchFolder" placeholder="تلقائي: مجلد Downloads" />
+            <button type="button" id="btnBrowseWatchFolder" class="btn btn-soft" style="white-space:nowrap;">📂 تغيير</button>
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">عند اكتمال التحميل</label>
+            <select id="selWatchImportMode">
+              <option value="timeline" selected>⚡ إدراج مباشر على التايم لاين</option>
+              <option value="bin">📁 إضافة للـ Project Bin فقط</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">تراك الفيديو</label>
+            <select id="selWatchTrack" class="track-select">
+              <option value="0">V1</option>
+              <option value="1" selected>V2</option>
+              <option value="2">V3</option>
+              <option value="3">V4</option>
+              <option value="4">V5</option>
+              <option value="5">V6</option>
+            </select>
+          </div>
+        </div>
+
+        <button type="button" id="btnToggleDownloadBridge" class="btn btn-primary btn-full" style="margin-top:4px;">🟢 تشغيل مراقبة التحميلات التلقائية (Auto-Import)</button>
+        <div class="ml-muted" style="margin-top:4px;">شغّل المراقبة ثم اضغط Download في Motion Array أو Artlist — أول ما الفيديو أو ملف الـ ZIP يخلص تحميل، بيتنقل لفولدر البروجيكت ويدخل بريمير تلقائياً.</div>
+
+        <div id="watchBridgeLog" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;max-height:130px;overflow-y:auto;"></div>
+      </div>
+
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title" data-i18n="stock_title">Royalty-Free Library</span>
+          <select id="selStockType" style="width:auto;padding:4px 6px;">
+            <option value="videos" selected>Videos (Pexels)</option>
+            <option value="photos">Photos (Pexels)</option>
+            <option value="gifs">GIFs (GIPHY)</option>
+            <option value="sfx">SFX (Freesound)</option>
+            <option value="pix_videos">Videos (Pixabay)</option>
+            <option value="pix_photos">Photos (Pixabay)</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <input type="text" id="stockQuery" placeholder="Search cats, city, whoosh, cinematic..." />
+          <button id="btnSearchStock" class="btn btn-primary" data-i18n="search">Search</button>
+        </div>
+        <div id="stockResults" class="media-grid"></div>
+      </div>
+    
+      </div>
+    </section>
+
+  </main>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span class="ml-card-title" data-i18n="settings_title">MediaLab Settings</span>
+        <button id="btnCloseSettings" class="btn btn-icon">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">Language / اللغة</label>
+            <select id="selUiLang">
+              <option value="en">English (Default)</option>
+              <option value="ar">العربية</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">Theme / المظهر</label>
+            <select id="selTheme">
+              <option value="light">MediaLab Light</option>
+              <option value="dark">Premiere Dark</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <label class="ml-label">Google Gemini API Keys (Smart Key Pool — مفتاح في كل سطر)</label>
+          <textarea id="keyGemini" rows="3" placeholder="AIzaSy... (تقدر تحط أكتر من مفتاح، كل مفتاح في سطر للتبديل التلقائي عند 429)" style="font-family:monospace;font-size:11px;"></textarea>
+          <div class="api-link-row"><a class="api-key-link" data-url="https://aistudio.google.com/apikey" data-i18n="get_key_gemini">Get Gemini API Key ↗</a></div>
+        </div>
+        <div class="form-row">
+          <label class="ml-label">Groq API Keys (مجاني وسريع — نص + تفريغ صوت، مفتاح في كل سطر)</label>
+          <textarea id="keyGroq" rows="2" placeholder="gsk_... (تقدر تحط أكتر من مفتاح، كل مفتاح في سطر)" style="font-family:monospace;font-size:11px;"></textarea>
+          <div class="api-link-row"><a class="api-key-link" data-url="https://console.groq.com/keys">إنشاء مفتاح Groq مجاني ↗</a></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">DeepSeek API Key</label>
+            <input type="password" id="keyDeepSeek" placeholder="sk-..." />
+            <div class="api-link-row"><a class="api-key-link" data-url="https://platform.deepseek.com/api_keys">DeepSeek Key ↗</a></div>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">ChatGPT / OpenAI API Key</label>
+            <input type="password" id="keyOpenAI" placeholder="sk-..." />
+            <div class="api-link-row"><a class="api-key-link" data-url="https://platform.openai.com/api-keys">OpenAI Key ↗</a></div>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="ml-label">OpenRouter API Key (اختياري — بديل احتياطي)</label>
+          <input type="password" id="keyOtherAi" placeholder="sk-or-v1-..." />
+          <div class="api-link-row"><a class="api-key-link" data-url="https://openrouter.ai/keys">OpenRouter Key ↗</a></div>
+        </div>
+        <div class="form-row" style="margin-top:4px;">
+          <button type="button" id="btnTestAllApiKeys" class="btn btn-soft btn-full" style="font-size:11px;">🧪 اختبار كل المفاتيح المضافة (Gemini / Groq / DeepSeek / ChatGPT / OpenRouter)</button>
+          <div id="apiKeysTestResult" class="ml-muted" style="margin-top:5px;font-size:11px;white-space:pre-line;"></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">Pexels API Key (Free)</label>
+            <input type="password" id="keyPexels" placeholder="Pexels key..." />
+            <div class="api-link-row"><a class="api-key-link" data-url="https://www.pexels.com/api/new/" data-i18n="get_key_pexels">Get Pexels Key ↗</a></div>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">GIPHY API Key (Free)</label>
+            <input type="password" id="keyGiphy" placeholder="GIPHY key..." />
+            <div class="api-link-row"><a class="api-key-link" data-url="https://developers.giphy.com/dashboard/" data-i18n="get_key_giphy">Get GIPHY Key ↗</a></div>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">Freesound API Key (Free)</label>
+            <input type="password" id="keyFreesound" placeholder="Freesound key..." />
+            <div class="api-link-row"><a class="api-key-link" data-url="https://freesound.org/apiv2/apply/" data-i18n="get_key_freesound">Get Freesound Key ↗</a></div>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">Pixabay API Key (Free)</label>
+            <input type="password" id="keyPixabay" placeholder="Pixabay key..." />
+            <div class="api-link-row"><a class="api-key-link" data-url="https://pixabay.com/api/docs/" data-i18n="get_key_pixabay">Get Pixabay Key ↗</a></div>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-row">
+            <label class="ml-label">FFmpeg Path (Optional)</label>
+            <input type="text" id="txtFfmpegPath" placeholder="ffmpeg" />
+          </div>
+        </div>
+
+        <button id="btnSaveSettings" class="btn btn-primary btn-full" data-i18n="save_settings">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="ml-toast"></div>
+  <script src="./api-config.js"></script>
+  <script src="./graphics-engine.js"></script>
+  <script src="./transitions-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

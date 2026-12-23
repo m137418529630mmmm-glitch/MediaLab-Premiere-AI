@@ -1,0 +1,99 @@
+name: Build & Publish Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Configure Auto-Updater with This GitHub Repo
+        id: meta
+        shell: pwsh
+        run: |
+          $repoFull = "${{ github.repository }}"
+          $parts = $repoFull.Split("/")
+          $owner = $parts[0]
+          $repo = $parts[1]
+          $pkg = Get-Content -Raw -Path package.json | ConvertFrom-Json
+          $pkg.build.publish[0].owner = $owner
+          $pkg.build.publish[0].repo = $repo
+          $pkg | ConvertTo-Json -Depth 20 | Set-Content -Path package.json -Encoding UTF8
+          Write-Output "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
+          Write-Host "Configured Auto-Updater for $owner/$repo (v$($pkg.version))"
+
+      - name: Inject API Keys from GitHub Secrets (Base64 Hidden)
+        shell: pwsh
+        env:
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:GEMINI_API_KEYS) -and [string]::IsNullOrWhiteSpace($env:GROQ_API_KEYS) -and [string]::IsNullOrWhiteSpace($env:PIXABAY_API_KEY)) {
+            Write-Host "No GitHub Secrets set — keeping extension/client/api-config.js created by Add-API-Keys.cmd."
+            exit 0
+          }
+          function ToB64([string]$val) {
+            if ([string]::IsNullOrWhiteSpace($val)) { return "" }
+            return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($val.Trim()))
+          }
+          $obj = [ordered]@{
+            _gk = (ToB64 $env:GEMINI_API_KEYS)
+            _gq = (ToB64 $env:GROQ_API_KEYS)
+            _px = (ToB64 $env:PIXABAY_API_KEY)
+            keyGemini = ""
+            keyGroq = ""
+            keyPexels = ""
+            keyPixabay = ""
+            keyGiphy = ""
+            keyFreesound = ""
+          }
+          $js = "window.MEDIALAB_DEFAULT_KEYS = " + ($obj | ConvertTo-Json -Depth 5) + ";"
+          Set-Content -Path "extension/client/api-config.js" -Value $js -Encoding UTF8
+          Write-Host "Injected API keys into extension/client/api-config.js (Gemini=$([bool]$obj._gk), Groq=$([bool]$obj._gq), Pixabay=$([bool]$obj._px))"
+
+      - name: Install Desktop App Dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install MCP Server & Whisper Tiny Packages
+        working-directory: mcp-server
+        run: npm install --omit=dev --no-audit --no-fund
+
+      - name: Build Windows Installer (.exe + latest.yml)
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload Installer EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaLab-AI-Studio-v${{ steps.meta.outputs.version }}-EXE
+          path: dist/*.exe
+          retention-days: 30
+
+      - name: Publish GitHub Release (for Auto-Update)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: MediaLab AI Studio v${{ steps.meta.outputs.version }}
+          make_latest: true
+          generate_release_notes: true
+          files: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml

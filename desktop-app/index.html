@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediaLab AI Studio — التحكم الشامل وبرنامج الانتقالات</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="../extension/client/assets/medialab-logo.png" alt="MediaLab" class="brand-logo" />
+        <div>
+          <div class="brand-title">MediaLab AI Studio</div>
+          <div class="brand-sub" id="sidebarVersion">الإصدار v1.0.0</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="installer">⚙️ التثبيت والأدوات الذكية</button>
+        <button class="nav-btn" data-tab="transitions">✨ برنامج الانتقالات</button>
+        <button class="nav-btn" data-tab="tunnel">📱 نفق الموبايل و MCP</button>
+        <button class="nav-btn" data-tab="updates" id="navUpdatesBtn">🔄 التحديثات التلقائية <span id="updNavDot" class="nav-dot hidden"></span></button>
+        <button class="nav-btn" data-tab="help">📘 دليل التشغيل السريع</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="pill-ok">متوافق مع Premiere 2020–2026</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- TAB 1: INSTALLER & SMART TOOLS -->
+      <section id="tab-installer" class="tab-panel active">
+        <header class="panel-header">
+          <h1>تثبيت الإضافة وفحص الأدوات الذكي</h1>
+          <p>البرنامج يفحص جهازك أولاً: أي أداة موجودة بالفعل يستخدمها بدون تكرار، ويحمّل الناقص فقط في مجلد خاص يُمسح بالكامل عند إزالة البرنامج.</p>
+        </header>
+
+        <div class="status-grid" id="statusGrid">
+          <div class="status-card"><span class="dot" id="stExt"></span><div><strong>إضافة Premiere Pro</strong><small id="stExtTxt">جاري الفحص...</small></div></div>
+          <div class="status-card"><span class="dot" id="stCep"></span><div><strong>وضع CEP Debug Mode</strong><small id="stCepTxt">جاري الفحص...</small></div></div>
+          <div class="status-card"><span class="dot" id="stFf"></span><div><strong>FFmpeg (الصوت والانتقالات)</strong><small id="stFfTxt">جاري الفحص...</small></div></div>
+          <div class="status-card"><span class="dot" id="stNode"></span><div><strong>Node.js (MCP + Whisper)</strong><small id="stNodeTxt">جاري الفحص...</small></div></div>
+          <div class="status-card"><span class="dot" id="stWhisper"></span><div><strong>Whisper Tiny + MCP SDK</strong><small id="stWhisperTxt">جاري الفحص...</small></div></div>
+          <div class="status-card"><span class="dot" id="stCf"></span><div><strong>Cloudflared (نفق الموبايل)</strong><small id="stCfTxt">جاري الفحص...</small></div></div>
+        </div>
+
+        <div class="card">
+          <h2>1) تحميل الأدوات الناقصة فقط (Smart Runtime)</h2>
+          <p class="muted">لا يعيد تحميل أي أداة موجودة على جهازك. الأدوات التي تُحمَّل هنا تُحذف تلقائياً مع البرنامج عند عمل Uninstall.</p>
+          <div class="btn-row">
+            <button id="btnDownloadMissing" class="btn btn-accent">⬇️ فحص وتحميل الأدوات الناقصة فقط</button>
+            <span id="rtProgressText" class="progress-badge"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>2) تثبيت أو تحديث إضافة Adobe Premiere Pro</h2>
+          <p class="muted">ينسخ الإضافة إلى مجلد Adobe CEP (يدعم Premiere 2022 و2024 وأحدث)، ويفعّل وضع المطور تلقائياً.</p>
+          <div class="btn-row">
+            <button id="btnInstallExt" class="btn btn-primary">🚀 تثبيت / تحديث الإضافة في Premiere Pro</button>
+            <button id="btnOpenExtFolder" class="btn btn-soft">📂 فتح مجلد الإضافة</button>
+          </div>
+          <div id="installResult" class="notice hidden"></div>
+        </div>
+
+        <div class="card">
+          <h2>3) مفتاح Google Gemini API (اختياري)</h2>
+          <p class="muted">يُحفظ مشفراً داخل الإضافة لتفعيل المساعد الذكي داخل بريمير.</p>
+          <div class="input-row">
+            <input type="password" id="txtGeminiKey" placeholder="الصق مفتاح Gemini API هنا (AIza...)" />
+            <button id="btnSaveKey" class="btn btn-soft">💾 حفظ المفتاح</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: TRANSITIONS STUDIO -->
+      <section id="tab-transitions" class="tab-panel">
+        <header class="panel-header">
+          <h1>برنامج الانتقالات الإبداعية (Transitions Studio)</h1>
+          <p>استعرض كل الانتقالات بحركة حية وصدّرها مباشرة بفيديو شفاف (ProRes 4444 / QuickTime Alpha) لاستخدامها في Premiere أو CapCut أو After Effects.</p>
+        </header>
+
+        <div class="transitions-toolbar card">
+          <div class="field">
+            <label>بحث بالاسم</label>
+            <input type="text" id="trSearch" placeholder="ابحث عن انتقال..." />
+          </div>
+          <div class="field">
+            <label>الدقة (Resolution)</label>
+            <select id="trRes">
+              <option value="1920x1080" selected>1920×1080 (Full HD 16:9)</option>
+              <option value="1080x1920">1080×1920 (Reels / Shorts 9:16)</option>
+              <option value="3840x2160">3840×2160 (4K UHD)</option>
+              <option value="1080x1080">1080×1080 (Square 1:1)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>الإطارات (FPS)</label>
+            <select id="trFps">
+              <option value="30" selected>30 fps</option>
+              <option value="60">60 fps</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>المدة (ثانية)</label>
+            <input type="number" id="trDur" min="0.4" max="3.0" step="0.1" value="1.0" />
+          </div>
+          <div class="field">
+            <label>صيغة التصدير</label>
+            <select id="trFormat">
+              <option value="prores4444" selected>ProRes 4444 (.mov شفاف لبريمير)</option>
+              <option value="qtrle">QuickTime Alpha (.mov شفاف خفيف)</option>
+              <option value="mp4">MP4 (خلفية سوداء)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="btn-row" style="margin-bottom: 14px;">
+          <button id="btnExportSelected" class="btn btn-primary">🎬 تصدير الانتقال المحدد</button>
+          <button id="btnExportAll" class="btn btn-accent">📦 تصدير كل الانتقالات دفعة واحدة</button>
+          <button id="btnOpenTransitionsDir" class="btn btn-soft">📂 فتح مجلد الانتقالات المصدّرة</button>
+          <span id="trExportProgress" class="progress-badge"></span>
+        </div>
+
+        <div id="transitionsGrid" class="transitions-grid"></div>
+      </section>
+
+      <!-- TAB 3: MOBILE TUNNEL & MCP -->
+      <section id="tab-tunnel" class="tab-panel">
+        <header class="panel-header">
+          <h1>نفق الموبايل (Google Gemini) وربط Antigravity</h1>
+          <p>تحكم في Adobe Premiere Pro من موبايلك عبر Google Gemini أو من جهازك عبر Antigravity بضغطة زر.</p>
+        </header>
+
+        <div class="card">
+          <h2>تشغيل نفق الموبايل السريع (Cloudflare Tunnel)</h2>
+          <div class="btn-row">
+            <button id="btnStartTunnel" class="btn btn-primary">▶️ تشغيل النفق</button>
+            <button id="btnStopTunnel" class="btn btn-danger" disabled>⏹ إيقاف النفق</button>
+          </div>
+
+          <div id="tunnelUrlBox" class="url-box hidden">
+            <label>انسخ هذا الرابط والصقه في Gemini → Settings → Connected Apps (Custom MCP):</label>
+            <div class="input-row">
+              <input type="text" id="txtTunnelUrl" readonly />
+              <button id="btnCopyTunnelUrl" class="btn btn-accent">📋 نسخ الرابط</button>
+            </div>
+          </div>
+
+          <pre id="tunnelLog" class="log-box">جاهز للتشغيل...</pre>
+        </div>
+
+        <div class="card">
+          <h2>ربط Antigravity (المحلي)</h2>
+          <div class="btn-row">
+            <button id="btnCopyAntigravity" class="btn btn-soft">📋 نسخ إعداد Antigravity MCP</button>
+            <button id="btnOpenConfigDir" class="btn btn-soft">📂 فتح مجلد الإعدادات</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: AUTO-UPDATES -->
+      <section id="tab-updates" class="tab-panel">
+        <header class="panel-header">
+          <h1>التحديثات التلقائية (Auto-Update)</h1>
+          <p>يتحقق البرنامج تلقائياً من وجود أي إصدار جديد على GitHub Releases ويحمّله ويثبته بضغطة زر.</p>
+        </header>
+
+        <div class="card">
+          <h2>حالة الإصدار الحالي: <span id="updCurrentVersion" style="color:#60a5fa;">v1.0.0</span></h2>
+          <p id="updStatusMsg" class="muted">جاهز لفحص التحديثات الجديدة.</p>
+
+          <div id="updProgressWrap" class="progress-wrap hidden">
+            <div id="updProgressBar" class="progress-bar" style="width:0%"></div>
+          </div>
+
+          <div class="btn-row" style="margin-top:14px;">
+            <button id="btnCheckUpdates" class="btn btn-primary">🔍 فحص التحديثات الآن</button>
+            <button id="btnInstallUpdateNow" class="btn btn-accent hidden">🚀 إعادة التشغيل وتثبيت التحديث الآن</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>كيف تُصدر تحديثاً جديداً للمستخدمين؟</h2>
+          <ol class="steps-list">
+            <li>عدّل ملفاتك ثم غيّر رقم النسخة في ملف <code>package.json</code> (مثلاً من <code>1.0.0</code> إلى <code>1.0.1</code>).</li>
+            <li>ارفع التعديلات على GitHub (<code>git push</code>).</li>
+            <li>سيبدأ GitHub Actions البناء تلقائياً وينشر التحديث في <strong>Releases</strong>، وسيتحدث البرنامج تلقائياً عند كل المستخدمين بمجرد فتحه!</li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- TAB 5: HELP -->
+      <section id="tab-help" class="tab-panel">
+        <header class="panel-header">
+          <h1>دليل التشغيل السريع</h1>
+          <p>خطوات التشغيل على Adobe Premiere Pro 2022 / 2024 وأحدث.</p>
+        </header>
+        <div class="card">
+          <ol class="steps-list">
+            <li>من تبويب <strong>التثبيت والأدوات الذكية</strong>، اضغط <strong>فحص وتحميل الأدوات الناقصة فقط</strong> (لو جهازك فيه FFmpeg أو Node مش هينزلهم تاني).</li>
+            <li>اضغط <strong>تثبيت / تحديث الإضافة في Premiere Pro</strong>.</li>
+            <li>افتح <strong>Adobe Premiere Pro</strong> ثم اختر: <code>Window → Extensions → MediaLab AI Studio</code>.</li>
+            <li>عند مسح البرنامج من الويندوز (Uninstall)، تُحذف الإضافة والأدوات المحمّلة داخل البرنامج بالكامل تلقائياً.</li>
+          </ol>
+          <div class="btn-row">
+            <button id="btnOpenReadme" class="btn btn-soft">📄 فتح ملف الشرح الكامل (README-AR.md)</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="../extension/client/transitions-engine.js"></script>
+  <script src="./renderer.js"></script>
+</body>
+</html>

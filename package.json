@@ -1,0 +1,84 @@
+{
+  "name": "medialab-premiere-ai-studio",
+  "version": "1.0.0",
+  "description": "MediaLab AI Studio — Smart All-in-One Windows App, Premiere Pro Extension, Transitions Studio & Auto-Updater",
+  "main": "desktop-app/main.js",
+  "author": "MediaLab Publishing",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.medialab.premiere.ai.studio",
+    "productName": "MediaLab AI Studio",
+    "copyright": "Copyright © MediaLab Publishing",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "YOUR_GITHUB_USERNAME",
+        "repo": "YOUR_GITHUB_REPO"
+      }
+    ],
+    "files": [
+      "desktop-app/**/*",
+      "extension/client/transitions-engine.js",
+      "extension/client/assets/medialab-logo.png",
+      "extension/client/assets/favicon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "extension",
+        "to": "extension",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "mcp-server",
+        "to": "mcp-server",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "2-Start-Mobile-MCP-Tunnel.bat",
+        "to": "2-Start-Mobile-MCP-Tunnel.bat"
+      },
+      {
+        "from": "README-AR.md",
+        "to": "README-AR.md"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "MediaLab-AI-Studio-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "MediaLab AI Studio",
+      "include": "build/installer.nsh",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "runAfterFinish": true
+    }
+  }
+}
