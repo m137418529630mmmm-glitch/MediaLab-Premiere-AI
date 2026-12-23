@@ -2228,7 +2228,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.1";
+        const CUR_VER = "1.0.2";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetch("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -2283,12 +2283,21 @@
       const _rawSaved = (() => { try { return JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) { return {}; } })();
       document.getElementById("selUiLang").value = cur.uiLang || "en";
       document.getElementById("selTheme").value = cur.theme || "light";
+      let _cleanedStorage = false;
       const _hideKeyField = (id, keyName, labelAr) => {
         const el = document.getElementById(id);
         if (!el) return;
-        el.value = _rawSaved[keyName] || "";
-        if (!_rawSaved[keyName] && getHiddenDefaultKey(keyName)) {
-          el.placeholder = `🔒 مفتاح ${labelAr} مضاف ومخفي تلقائياً`;
+        const hiddenDef = getHiddenDefaultKey(keyName);
+        if (hiddenDef) {
+          // Always keep embedded keys strictly hidden and purge any previously leaked copy from localStorage
+          if (_rawSaved[keyName]) {
+            delete _rawSaved[keyName];
+            _cleanedStorage = true;
+          }
+          el.value = "";
+          el.placeholder = `🔒 مفتاح ${labelAr} مفعّل ومخفي تلقائياً`;
+        } else {
+          el.value = _rawSaved[keyName] || "";
         }
       };
       _hideKeyField("keyGemini", "keyGemini", "Gemini");
@@ -2297,6 +2306,9 @@
       _hideKeyField("keyGiphy", "keyGiphy", "GIPHY");
       _hideKeyField("keyFreesound", "keyFreesound", "Freesound");
       _hideKeyField("keyPixabay", "keyPixabay", "Pixabay");
+      if (_cleanedStorage) {
+        try { localStorage.setItem("medialab_ppro_settings", JSON.stringify(_rawSaved)); } catch (_) {}
+      }
       const _kDsEl = document.getElementById("keyDeepSeek"); if (_kDsEl) _kDsEl.value = _rawSaved.keyDeepSeek || "";
       const _kOaiEl = document.getElementById("keyOpenAI"); if (_kOaiEl) _kOaiEl.value = _rawSaved.keyOpenAI || "";
       const _kOtherEl = document.getElementById("keyOtherAi"); if (_kOtherEl) _kOtherEl.value = _rawSaved.keyOtherAi || "";

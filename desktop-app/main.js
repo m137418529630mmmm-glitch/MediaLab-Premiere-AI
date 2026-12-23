@@ -122,7 +122,7 @@ function setupAutoUpdater() {
     sendUpdateStatus({
       state: "available",
       version: info.version,
-      message: `يتوفر تحديث جديد (v${info.version}) — جاري تحميل الأجزاء المتغيرة فقط (Delta)...`,
+      message: `يتوفر إصدار جديد (v${info.version}) — جاري التحميل...`,
     });
   });
   autoUpdater.on("update-not-available", (info) => {
@@ -139,7 +139,7 @@ function setupAutoUpdater() {
     sendUpdateStatus({
       state: "downloading",
       percent: pct,
-      message: `جاري تحميل التحديث (الأجزاء الجديدة فقط)... ${pct}% (${mbDone}/${mbTot} MB)`,
+      message: `جاري تحميل التحديث... ${pct}% (${mbDone} / ${mbTot} MB)`,
     });
   });
   autoUpdater.on("update-downloaded", (info) => {
@@ -394,7 +394,7 @@ ipcMain.handle("quick-update-extension", async () => {
       ok: true,
       tag: rel.tag_name || "latest",
       sizeKb,
-      message: `✅ تم تحديث إضافة Premiere Pro فقط إلى ${rel.tag_name} (تم تحميل ${sizeKb} KB فقط لتوفير الباقة)! أعد فتح الإضافة في بريمير.`,
+      message: `✅ تم تحديث إضافة Premiere Pro إلى الإصدار ${rel.tag_name} بنجاح. أعد فتح الإضافة داخل بريمير.`,
     };
   } catch (e) {
     return { ok: false, error: e.message };

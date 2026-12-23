@@ -160,7 +160,7 @@
       updBar.style.width = "100%";
       btnInstallUpd.classList.remove("hidden");
       updDot.classList.remove("hidden");
-      showToast("🎉 تم تحميل التحديث (الأجزاء الجديدة فقط)! يمكنك تثبيته الآن.");
+      showToast("✅ تم تحميل التحديث الجديد بنجاح.");
     } else if (p.state === "available") {
       updDot.classList.remove("hidden");
       showToast(p.message);
@@ -170,7 +170,7 @@
   document.getElementById("btnQuickPatchExt").addEventListener("click", async () => {
     const btn = document.getElementById("btnQuickPatchExt");
     btn.disabled = true;
-    updMsg.textContent = "⏳ جاري تحميل تحديث الإضافة الخفيف (~500KB)...";
+    updMsg.textContent = "⏳ جاري تحديث إضافة Premiere Pro...";
     const res = await api.quickUpdateExtension();
     btn.disabled = false;
     if (res.ok) {
@@ -184,7 +184,7 @@
   });
 
   document.getElementById("btnCheckUpdates").addEventListener("click", async () => {
-    updMsg.textContent = "⏳ جاري فحص التحديثات التفاضلية على GitHub...";
+    updMsg.textContent = "⏳ جاري التحقق من التحديثات...";
     await api.checkUpdates();
   });
 
