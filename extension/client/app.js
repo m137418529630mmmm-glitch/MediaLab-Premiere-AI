@@ -141,6 +141,38 @@
     }
   }
 
+  let _cachedFfmpegBin = null;
+  function resolveFfmpegBin(configured) {
+    const cfg = (configured || "").trim();
+    if (cfg && cfg !== "ffmpeg" && cfg !== "ffmpeg.exe") {
+      try { if (fs.existsSync(cfg)) return cfg; } catch (_) {}
+    }
+    if (_cachedFfmpegBin) return _cachedFfmpegBin;
+    try {
+      const candidates = [
+        path.join(process.env.LOCALAPPDATA || "", "MediaLab-AI-Studio-Runtimes", "ffmpeg", "ffmpeg.exe"),
+        path.join(process.env.LOCALAPPDATA || "", "MediaLab-AI-Studio-Runtimes", "ffmpeg", "bin", "ffmpeg.exe"),
+        path.join(path.dirname(getMcpServerDir()), "runtime", "ffmpeg", "ffmpeg.exe"),
+        path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Links", "ffmpeg.exe"),
+        path.join(process.env.USERPROFILE || "", "scoop", "shims", "ffmpeg.exe"),
+        "C:\\ffmpeg\\bin\\ffmpeg.exe",
+        "C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe",
+        "C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe"
+      ];
+      for (const c of candidates) {
+        if (c && fs.existsSync(c)) { _cachedFfmpegBin = c; return c; }
+      }
+      if (process.platform === "win32" && cp && cp.execFileSync) {
+        try {
+          const out = String(cp.execFileSync("where.exe", ["ffmpeg"], { windowsHide: true, timeout: 2500, encoding: "utf8" }) || "");
+          const first = out.split(/\r?\n/).map((s) => s.trim()).find((s) => s && fs.existsSync(s));
+          if (first) { _cachedFfmpegBin = first; return first; }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return "ffmpeg";
+  }
+
   function getSettings() {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) {}
@@ -151,13 +183,8 @@
         if (hk) merged[k] = hk;
       }
     });
-    if ((!merged.ffmpegPath || merged.ffmpegPath === "ffmpeg") && hasNode && fs && path) {
-      try {
-        const localRt = path.join(process.env.LOCALAPPDATA || "", "MediaLab-AI-Studio-Runtimes", "ffmpeg", "ffmpeg.exe");
-        const bundledFf = path.join(path.dirname(getMcpServerDir()), "runtime", "ffmpeg", "ffmpeg.exe");
-        if (fs.existsSync(localRt)) merged.ffmpegPath = localRt;
-        else if (fs.existsSync(bundledFf)) merged.ffmpegPath = bundledFf;
-      } catch (_) {}
+    if (hasNode && fs && path) {
+      merged.ffmpegPath = resolveFfmpegBin(merged.ffmpegPath);
     }
     return merged;
   }
@@ -1965,13 +1992,52 @@
 
   // v35: Rock-solid Apple ProRes 4444 alpha MOV encoder (native Adobe ProRes decoder, prevents Premiere 2024 scrub crashes)
   function spawnSafeAlphaMovFfmpeg(bin, W, H, fps, out) {
-    return cp.spawn(bin, [
+    const ff = cp.spawn(resolveFfmpegBin(bin), [
       "-y", "-v", "error",
       "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${W}x${H}`, "-r", String(fps), "-i", "-",
       "-c:v", "prores_ks", "-profile:v", "4", "-vendor", "apl0",
       "-pix_fmt", "yuva444p10le", "-alpha_bits", "8", "-qscale:v", "9",
       "-r", String(fps), "-movflags", "+faststart", "-an", out
-    ]);
+    ], { windowsHide: true });
+    if (ff && ff.stdin) ff.stdin.on("error", () => {});
+    return ff;
+  }
+
+  function writeFfmpegFrame(ff, buf, getErr) {
+    return new Promise((resolve, reject) => {
+      if (getErr && getErr()) return reject(getErr());
+      if (!ff || !ff.stdin || ff.stdin.destroyed || ff.stdin.writableEnded) {
+        return reject((getErr && getErr()) || new Error("FFmpeg stream closed unexpectedly."));
+      }
+      let settled = false;
+      const cleanup = () => {
+        try { ff.stdin.removeListener("drain", onDrain); } catch (_) {}
+        try { ff.stdin.removeListener("error", onErr); } catch (_) {}
+        try { ff.stdin.removeListener("close", onClose); } catch (_) {}
+        try { ff.removeListener("error", onErr); } catch (_) {}
+        try { ff.removeListener("close", onClose); } catch (_) {}
+      };
+      const done = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (err) reject(err); else resolve();
+      };
+      const onDrain = () => done();
+      const onErr = (e) => done((getErr && getErr()) || e || new Error("FFmpeg stdin error"));
+      const onClose = () => done((getErr && getErr()) || new Error("FFmpeg exited while encoding"));
+      ff.stdin.once("error", onErr);
+      ff.stdin.once("close", onClose);
+      ff.once("error", onErr);
+      ff.once("close", onClose);
+      try {
+        const ok = ff.stdin.write(buf);
+        if (ok) done();
+        else ff.stdin.once("drain", onDrain);
+      } catch (e) {
+        done((getErr && getErr()) || e);
+      }
+    });
   }
 
   function isNoSideTemplatesV35() {
@@ -2162,13 +2228,13 @@
           buf = Buffer.from(imgData.data.buffer, imgData.data.byteOffset, imgData.data.byteLength);
           if (tSec > holdStart && tSec < holdEnd) cachedHoldBuf = Buffer.from(buf);
         }
-        if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
+        await writeFfmpegFrame(ff, buf, () => (typeof failed !== "undefined" ? failed : null));
         if (f % 8 === 0) {
           if (bar) bar.style.width = `${Math.round((f / frames) * 100)}%`;
           await new Promise((r) => setTimeout(r, 0));
         }
       }
-      ff.stdin.end();
+      try { if (ff && ff.stdin && !ff.stdin.destroyed) ff.stdin.end(); } catch (_) {}
       await done;
       if (bar) bar.style.width = "100%";
       if (o.dragOnly) {
@@ -2228,7 +2294,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.2";
+        const CUR_VER = "1.0.3";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetch("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -3270,9 +3336,9 @@ Keep each "text" <= 5 words in the original language and set "start" to the exac
           buf = Buffer.from(id.data.buffer, id.data.byteOffset, id.data.byteLength);
           if (ts > hS && ts < hE) holdBuf = Buffer.from(buf);
         }
-        if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
+        await writeFfmpegFrame(ff, buf, () => (typeof failed !== "undefined" ? failed : null));
       }
-      ff.stdin.end();
+      try { if (ff && ff.stdin && !ff.stdin.destroyed) ff.stdin.end(); } catch (_) {}
       await done;
       const ins = await evalPpro(`MediaLabPPRO.insertMediaAtTime(${JSON.stringify(out)}, ${trackIndex}, ${h.start}, false)`);
       if (!ins.ok) throw new Error(ins.error);
@@ -3741,7 +3807,7 @@ Keep each "text" <= 5 words in the original language and set "start" to the exac
       MLTransitions.render(cv, style, p, o.colors || null);
       const id = ctx.getImageData(0, 0, res.W, res.H);
       const buf = Buffer.from(id.data.buffer, id.data.byteOffset, id.data.byteLength);
-      if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
+      await writeFfmpegFrame(ff, buf, () => (typeof failed !== "undefined" ? failed : null));
       if (o.progress && f % 4 === 0) {
         o.progress((f + 1) / frames);
         await new Promise((r) => setTimeout(r, 0));
@@ -4844,6 +4910,35 @@ ${clipsXml}
 })();
 
 /* === v24: Visual Preview My Library (Transitions + Backgrounds + Colors + MOGRT + Unlimited Custom Sections) === */
+
+  // Shared file/image helpers (accessible across Library, Photo Templates, Like/Sub, and Stock studios)
+  function toFileUrl(p) {
+    const clean = String(p || "").replace(/\\/g, "/");
+    if (/^(file|https?):\/\//i.test(clean)) return clean;
+    if (/^[A-Za-z]:\//.test(clean)) return "file:///" + encodeURI(clean);
+    return clean;
+  }
+
+  function getImageDataUrlLocal(filePath) {
+    if (!hasNode || !filePath) return "";
+    if (_libThumbCache[filePath]) return _libThumbCache[filePath];
+    try {
+      if (!fs.existsSync(filePath)) return "";
+      const stat = fs.statSync(filePath);
+      if (stat.size > 12 * 1024 * 1024) return toFileUrl(filePath);
+      const ext = (path.extname(filePath) || ".png").toLowerCase().replace(".", "");
+      const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : (ext === "webp" ? "image/webp" : (ext === "gif" ? "image/gif" : "image/png"));
+      const b64 = fs.readFileSync(filePath).toString("base64");
+      const url = `data:${mime};base64,${b64}`;
+      _libThumbCache[filePath] = url;
+      return url;
+    } catch (_) {
+      return toFileUrl(filePath);
+    }
+  }
+  window.toFileUrl = toFileUrl;
+  window.getImageDataUrlLocal = getImageDataUrlLocal;
+
 (function initMediaLabLibraryV24() {
   const ITEMS_KEY = "ml_my_library_v1";
   const SECS_KEY = "ml_my_library_sections_v24";
@@ -4965,12 +5060,7 @@ ${clipsXml}
     try { localStorage.setItem(SECS_KEY, JSON.stringify(custom)); } catch (_) {}
   }
 
-  function toFileUrl(p) {
-    const clean = String(p || "").replace(/\\/g, "/");
-    if (/^(file|https?):\/\//i.test(clean)) return clean;
-    if (/^[A-Za-z]:\//.test(clean)) return "file:///" + encodeURI(clean);
-    return clean;
-  }
+
 
   async function renderBuiltinBgToTimeline(bg) {
     await ensureFreshProjectDir();
@@ -4988,11 +5078,12 @@ ${clipsXml}
     const out = path.join(getAssetsDir("Backgrounds"), `bg_${bg.id}_${Date.now()}.mp4`);
     if (typeof toast === "function") toast(`⏳ جاري تجهيز الخلفية "${bg.name}" (${dur}ث)...`);
 
-    const ff = cp.spawn(bin, [
+    const ff = cp.spawn(resolveFfmpegBin(bin), [
       "-y", "-v", "error",
       "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${W}x${H}`, "-r", String(fps), "-i", "-",
       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "20", "-an", out
-    ]);
+    ], { windowsHide: true });
+    if (ff && ff.stdin) ff.stdin.on("error", () => {});
     let ffErr = "";
     ff.stderr.on("data", (d) => (ffErr += d));
     const done = new Promise((resolve, reject) => {
@@ -5005,7 +5096,7 @@ ${clipsXml}
       bg.draw(c2, W, H, f / fps);
       const img = c2.getImageData(0, 0, W, H);
       const buf = Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength);
-      if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
+      await writeFfmpegFrame(ff, buf, () => (typeof failed !== "undefined" ? failed : null));
       if (bar && f % 6 === 0) bar.style.width = `${Math.round(((f + 1) / frames) * 100)}%`;
     }
     ff.stdin.end();
@@ -5042,23 +5133,7 @@ ${clipsXml}
 
   const _libThumbCache = {};
 
-  function getImageDataUrlLocal(filePath) {
-    if (!hasNode || !filePath) return "";
-    if (_libThumbCache[filePath]) return _libThumbCache[filePath];
-    try {
-      if (!fs.existsSync(filePath)) return "";
-      const stat = fs.statSync(filePath);
-      if (stat.size > 12 * 1024 * 1024) return toFileUrl(filePath);
-      const ext = (path.extname(filePath) || ".png").toLowerCase().replace(".", "");
-      const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : (ext === "webp" ? "image/webp" : (ext === "gif" ? "image/gif" : "image/png"));
-      const b64 = fs.readFileSync(filePath).toString("base64");
-      const url = `data:${mime};base64,${b64}`;
-      _libThumbCache[filePath] = url;
-      return url;
-    } catch (_) {
-      return toFileUrl(filePath);
-    }
-  }
+
 
   function getVideoThumbDataUrlAsync(filePath) {
     return new Promise((resolve) => {
@@ -6027,11 +6102,12 @@ ${clipsXml}
       const out = path.join(getAssetsDir("PhotoTemplates"), `photo_tpl_${tpl.id}_${Date.now()}.mp4`);
 
       toast(`⏳ جاري تجهيز القالب #${tpl.id} (${dur}ث)...`);
-      const ff = cp.spawn(bin, [
+      const ff = cp.spawn(resolveFfmpegBin(bin), [
         "-y", "-v", "error",
         "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${W}x${H}`, "-r", String(fps), "-i", "-",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "19", "-g", String(fps), "-movflags", "+faststart", "-an", out
-      ]);
+      ], { windowsHide: true });
+      if (ff && ff.stdin) ff.stdin.on("error", () => {});
       let ffErr = "";
       ff.stderr.on("data", (d) => (ffErr += d));
       const done = new Promise((resolve, reject) => {
@@ -6044,10 +6120,10 @@ ${clipsXml}
         const _ft = f / Math.max(1, frames - 1); _curPhotoTplId = tpl.id; _curPhotoAnimT = _ft; _curPhotoSlotIdx = 0; c2.clearRect(0, 0, W, H); c2.save(); tpl.draw(c2, W, H, loadedPhotos, _ft, cap, targetCount); c2.restore();
         const img = c2.getImageData(0, 0, W, H);
         const buf = Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength);
-        if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
+        await writeFfmpegFrame(ff, buf, () => (typeof failed !== "undefined" ? failed : null));
         if (bar && f % 6 === 0) bar.style.width = `${Math.round(((f + 1) / frames) * 100)}%`;
       }
-      ff.stdin.end();
+      try { if (ff && ff.stdin && !ff.stdin.destroyed) ff.stdin.end(); } catch (_) {}
       await done;
       if (bar) bar.style.width = "100%";
       const res = await evalPpro(`MediaLabPPRO.importAndInsertMedia(${JSON.stringify(out)}, ${track}, true, false)`);
@@ -7111,7 +7187,7 @@ document.addEventListener("DOMContentLoaded", () => {
           tpl.draw(c2, W, H, tNorm, opts);
           const img = c2.getImageData(0, 0, W, H);
           const buf = Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength);
-          if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
+          await writeFfmpegFrame(ff, buf, () => (typeof failed !== "undefined" ? failed : null));
           if (f % 4 === 0 || f === frames - 1) {
             const p = Math.round(((f + 1) / frames) * 95);
             if (bar) bar.style.width = `${p}%`;
