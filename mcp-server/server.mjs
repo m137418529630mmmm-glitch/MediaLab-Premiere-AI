@@ -42,7 +42,7 @@ async function callPremiere(action, params = {}) {
 function createMediaLabMcpServer() {
   const server = new McpServer({
     name: "medialab-premiere-ai",
-    version: "1.0.5"
+    version: "1.0.6"
   });
 
   server.tool(
@@ -555,7 +555,8 @@ if (isHttp) {
     // Gemini calls this server from Google's backend, not from a browser, so no CORS is needed.
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version, Accept");
+    res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
     if (req.method === "OPTIONS") {
       res.writeHead(204);
       res.end();
@@ -570,7 +571,7 @@ if (isHttp) {
         bridgeOk = hr.ok;
       } catch (_) {}
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.5", bridgeReachable: bridgeOk }));
+      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.6", bridgeReachable: bridgeOk }));
       return;
     }
 

@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("mediaLabAPI", {
   installExtension: () => ipcRenderer.invoke("install-extension"),
   uninstallAll: () => ipcRenderer.invoke("uninstall-all"),
   copyAntigravityConfig: () => ipcRenderer.invoke("copy-antigravity-config"),
+  copyOpencodeConfig: () => ipcRenderer.invoke("copy-opencode-config"),
+  testMcpConnection: () => ipcRenderer.invoke("test-mcp-connection"),
   openFolder: (kind) => ipcRenderer.invoke("open-folder", kind),
 
   checkUpdates: () => ipcRenderer.invoke("check-updates"),

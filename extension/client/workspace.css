@@ -17,8 +17,9 @@ body[data-tool="remote"] #bridgeStatus{display:flex!important}
 #matches button,#shortcuts button{appearance:none;border:0;cursor:pointer;background:transparent;font-size:12px;font-weight:600;padding:7px 2px;color:var(--text-muted)}
 #matches button{background:var(--bg-toolbar);padding:8px;color:var(--text-main);border-radius:5px;text-align:start}
 #matches button:hover,#shortcuts button:hover{background:var(--primary-red-light);color:var(--em)}
-#shortcuts{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding-top:5px}
-#shortcuts button{border-bottom:2px solid transparent;min-height:34px;line-height:1.25}
+#shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding-top:6px}
+#shortcuts button{border:1px solid var(--border-color);border-radius:7px;min-height:30px;line-height:1.2;padding:4px 3px;background:var(--bg-toolbar)}
+#shortcuts button.on{background:var(--primary-red-light);color:var(--em);border-color:var(--accent)}
 #shortcuts button.on{color:var(--em);border-color:var(--accent)}
 .ml-main{padding:9px;scrollbar-width:thin}
 .tab-pane{flex:none}

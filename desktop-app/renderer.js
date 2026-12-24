@@ -146,6 +146,24 @@
     await api.copyAntigravityConfig();
     showToast("📋 تم نسخ إعداد Antigravity MCP!");
   });
+  const btnOc = document.getElementById("btnCopyOpencode");
+  if (btnOc) {
+    btnOc.addEventListener("click", async () => {
+      await api.copyOpencodeConfig();
+      showToast("📋 تم نسخ إعداد OpenCode (opencode.json)!");
+    });
+  }
+  const btnTestMcp = document.getElementById("btnTestMcpConn");
+  if (btnTestMcp) {
+    btnTestMcp.addEventListener("click", async () => {
+      const r = await api.testMcpConnection();
+      const bTxt = r.bridgeOk ? "✅ جسر Premiere Pro متصل (47890)" : "❌ افتح الإضافة داخل Premiere Pro أولاً";
+      const mTxt = r.mcpOk ? "✅ سيرفر MCP يعمل (47891)" : "ℹ️ شغّل النفق لربط Gemini (أو اربط محلياً في Antigravity/OpenCode)";
+      logBox.textContent += `\n[TEST] ${bTxt} | ${mTxt}`;
+      logBox.scrollTop = logBox.scrollHeight;
+      showToast(r.bridgeOk ? "✅ Premiere Pro متصل وجاهز لأوامر MCP!" : "⚠️ افتح الإضافة داخل Premiere Pro أولاً");
+    });
+  }
 
   // Auto-Updater + Quick Patch
   const updMsg = document.getElementById("updStatusMsg");

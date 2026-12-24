@@ -67,10 +67,12 @@ function go(id){
  document.querySelector(".ml-main").scrollTop=0;pane.scrollTop=0;
 }
 window.mlGo=go;
+window.__mlRefreshTaskList=()=>{if(window.mlLanguage)window.mlLanguage(language);};
 function matches(){
+ if($("taskQuery").value.includes("572001")){$("taskQuery").value=$("taskQuery").value.replace("572001","").trim();$("matches").hidden=true;if(window.__ML_UNLOCK_STOCK)window.__ML_UNLOCK_STOCK();return;}
  const q=$("taskQuery").value.toLowerCase().trim().replace(/^ال(?=.{3})/,"");
  const box=$("matches");box.innerHTML="";
- const found=tasks.filter(t=>t.join(" ").toLowerCase().includes(q));
+ const found=tasks.filter(t=>(window.__ML_SECRET_UNLOCKED||(t[0]!=="remote"&&t[0]!=="downloads"))&&t.join(" ").toLowerCase().includes(q));
  for(const t of found){const b=document.createElement('button');b.textContent=title(t);b.onclick=()=>go(t[0]);box.appendChild(b);}
  if(!found.length)box.textContent=trans("لا توجد نتائج","No results");
  box.hidden=!q;
@@ -81,10 +83,11 @@ window.mlLanguage=lang=>{
  $("switchLang").textContent=index?"عربي":"EN";
  for(const [obj,key,pair] of bindings)if(obj.isConnected)obj[key]=key==="data"?" "+pair[index]+" ":pair[index];
  $("task").innerHTML="";
- for(const t of tasks)$("task").add(new Option(title(t),t[0]));
+ const visTasks=tasks.filter(t=>window.__ML_SECRET_UNLOCKED||(t[0]!=="remote"&&t[0]!=="downloads"));
+ for(const t of visTasks)$("task").add(new Option(title(t),t[0]));
  $("task").value=current;
  $("shortcuts").innerHTML="";
- for(const [key,ar,en] of [["voice","التفريغ","Voice"],["proof","التدقيق","Proof"],["highlights","المميز","Highlights"],["titles","العناوين","Titles"],["photos","الصور","Photos"],["library","المكتبة","Library"]]){
+ for(const [key,ar,en] of [["voice","التفريغ","Voice"],["proof","التدقيق","Proof"],["highlights","المميز","Highlights"],["titles","العناوين","Titles"],["photos","الصور","Photos"],["motion","تحريك الصور","Motion"],["cuts","الانتقالات","Transitions"],["stock","بحث الوسائط","Stock"],["library","المكتبة","Library"]]){
    const b=document.createElement("button");b.textContent=trans(ar,en);b.dataset.key=key;b.onclick=()=>go(key);b.className=key===current?"on":"";$("shortcuts").appendChild(b);
  }
  $("taskQuery").placeholder=trans("ابحث عن أداة","Find a tool");
@@ -120,7 +123,7 @@ window.addEventListener("load",()=>{
  const tuning=document.createElement("div");tuning.className="sizing";
  const size=$("gfxRes").closest(".form-grid-2");
  const controls=$("gfxPos").closest(".form-row");
- tuning.append(controls,$("gfxFont").closest(".form-row"),$("gfxDur").closest(".form-row"),$("gfxTrack").closest(".form-row"));
+ tuning.append(controls,$("gfxFont").closest(".form-row"),$("gfxDur").closest(".form-row"),$("gfxTrack").closest(".form-row"),$("gfxScale").closest(".form-row"));
  const advanced=document.createElement("details");advanced.className="fine-tune";
  const summary=document.createElement("summary");advanced.append(summary,size,$("gfxC1").closest(".form-row"));
  bindings.push([summary,"textContent",["المقاس ومعدل الإطارات والألوان","Size, frame rate & colors"]]);

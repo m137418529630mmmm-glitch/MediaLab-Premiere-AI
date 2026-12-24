@@ -337,6 +337,8 @@ ipcMain.handle("install-extension", async () => {
     fs.mkdirSync(p.configOutDir, { recursive: true });
     const cfg = { mcpServers: { "medialab-premiere": { command: p.node, args: [p.serverMjs, "--stdio"] } } };
     fs.writeFileSync(path.join(p.configOutDir, "antigravity_mcp_config.json"), JSON.stringify(cfg, null, 2), "utf8");
+    const ocCfg = { "$schema": "https://opencode.ai/config.json", mcp: { "medialab-premiere": { type: "local", command: [p.node, p.serverMjs, "--stdio"], enabled: true } } };
+    fs.writeFileSync(path.join(p.configOutDir, "opencode_mcp_config.json"), JSON.stringify(ocCfg, null, 2), "utf8");
     return { ok: true, extensionDest: p.extensionDest };
   } catch (e) {
     return { ok: false, error: e.message };
@@ -431,6 +433,37 @@ ipcMain.handle("copy-antigravity-config", async () => {
   const text = JSON.stringify(cfg, null, 2);
   clipboard.writeText(text);
   return { ok: true, text };
+});
+
+ipcMain.handle("copy-opencode-config", async () => {
+  const p = await resolveSmartTools();
+  const ocCfg = {
+    "$schema": "https://opencode.ai/config.json",
+    mcp: {
+      "medialab-premiere": {
+        type: "local",
+        command: [p.node, p.serverMjs, "--stdio"],
+        enabled: true
+      }
+    }
+  };
+  const text = JSON.stringify(ocCfg, null, 2);
+  clipboard.writeText(text);
+  return { ok: true, text };
+});
+
+ipcMain.handle("test-mcp-connection", async () => {
+  let bridgeOk = false;
+  let mcpOk = false;
+  try {
+    const br = await fetch("http://127.0.0.1:47890/health");
+    if (br.ok) bridgeOk = true;
+  } catch (_) {}
+  try {
+    const mr = await fetch("http://127.0.0.1:47891/health");
+    if (mr.ok) mcpOk = true;
+  } catch (_) {}
+  return { ok: true, bridgeOk, mcpOk };
 });
 
 ipcMain.handle("open-folder", async (_evt, kind) => {

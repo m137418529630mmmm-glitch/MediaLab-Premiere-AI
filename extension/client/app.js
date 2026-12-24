@@ -1953,7 +1953,7 @@
   function gfxRaw() {
     const posEl = document.getElementById("gfxPos");
     const noSide = isNoSideTemplatesV35();
-    const raw = { text: gv("gfxText"), sub: noSide ? "" : gv("gfxSub"), noSide: noSide, font: gv("gfxFont") || "Cairo", position: posEl ? posEl.value : "right" };
+    const raw = { text: gv("gfxText"), sub: noSide ? "" : gv("gfxSub"), noSide: noSide, font: gv("gfxFont") || "Cairo", position: posEl ? posEl.value : "right", scale: Number(gv("gfxScale")) || 85 };
     if (GFX.colors) { raw.c1 = GFX.colors.c1; raw.c2 = GFX.colors.c2; raw.c3 = GFX.colors.c3; }
     return raw;
   }
@@ -2150,7 +2150,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.5";
+        const CUR_VER = "1.0.6";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -2237,6 +2237,8 @@
       const _kOaiEl = document.getElementById("keyOpenAI"); if (_kOaiEl) _kOaiEl.value = _rawSaved.keyOpenAI || "";
       const _kOtherEl = document.getElementById("keyOtherAi"); if (_kOtherEl) _kOtherEl.value = _rawSaved.keyOtherAi || "";
       document.getElementById("txtFfmpegPath").value = _rawSaved.ffmpegPath || "ffmpeg";
+      const _secKeys = document.getElementById("apiKeysSecretSection");
+      if (_secKeys) _secKeys.style.display = window.__ML_SECRET_UNLOCKED ? "block" : "none";
       document.getElementById("settingsModal").classList.add("open");
     };
     document.getElementById("btnTestEncoder").onclick = () => {
@@ -3124,7 +3126,7 @@
         if(isTitle)heads++;
         const tm=MLGraphics.defaultTiming(h.kind,h.frames/fps);
         tm.D=h.frames/fps;tm.I=Math.min(isTitle?.39:.16,tm.D*.26);tm.O=Math.min(.25,tm.D*.23);
-        const raw={text:h.text.trim(),sub:noSide?"":h.sub||"",noSide,font,position:h.position};
+        const raw={text:h.text.trim(),sub:noSide?"":h.sub||"",noSide,font,position:h.position,scale:Number(gv(isTitle?"hlTitleScale":"hlCapScale"))||80};
         const out=path.join(getAssetsDir(isTitle?"Titles":"Highlights"),cacheName("hl_"+st.id,[raw,res,fps,h.frames,tm],"mov"));
         plan[i].file=out;
         progress(95*i/jobs.length,tr("تجهيز","Rendering")+" "+(i+1)+" / "+jobs.length+" · V"+(h.track+1)+" · "+st.name);
@@ -3181,7 +3183,7 @@
         const style=mode==="single"?MLGraphics.byId(id):mode==="custom"?custom&&MLGraphics.byId(custom.value):MLGraphics.byId("edit-"+kind+"-1");
         cv.getContext("2d").clearRect(0,0,cv.width,cv.height);
         const active=ML_HIGHLIGHTS.find(h=>h.enabled&&(h.type==="section_heading")===title);
-        if(style)MLGraphics.render(cv,style,{text:active?active.text:title?tr("اليوم الأول","Day one"):tr("١٢ مترًا","12 meters"),position:gv(title?"selHeadPos":"selHlPos"),font:gv("gfxFont")},1.5,MLGraphics.defaultTiming(kind,4));
+        if(style)MLGraphics.render(cv,style,{text:active?active.text:title?tr("اليوم الأول","Day one"):tr("١٢ مترًا","12 meters"),position:gv(title?"selHeadPos":"selHlPos"),font:gv("gfxFont"),scale:Number(gv(title?"hlTitleScale":"hlCapScale"))||80},1.5,MLGraphics.defaultTiming(kind,4));
         document.getElementById(title?"selHeadingStyle":"selHighlightStyle").disabled=gv(title?"selHeadingMixMode":"selHlMixMode")!=="single";
       }
     };
@@ -3194,11 +3196,15 @@
     MLGraphics.ready.then(refresh);
     const selEngine = document.getElementById("selVoiceEngine");
     const updateVoiceEngineUi = () => {
-      const eng = selEngine ? selEngine.value : "whisper-tiny";
+      const eng = selEngine ? selEngine.value : "groq-whisper";
       const stBadge = document.getElementById("voiceSrtStatus");
       const hint = document.getElementById("voiceEngineHint");
       const cloud=eng==="groq-whisper";
       if(stBadge)stBadge.textContent=cloud?"Groq":eng==="whisper-base"?"Whisper Base":"Whisper Tiny";
+      const bLoc = document.getElementById("btnVoiceLocal");
+      const bGrq = document.getElementById("btnVoiceGroq");
+      if (bLoc) { bLoc.classList.toggle("btn-primary", !cloud); bLoc.classList.toggle("btn-soft", cloud); }
+      if (bGrq) { bGrq.classList.toggle("btn-primary", cloud); bGrq.classList.toggle("btn-soft", !cloud); }
       if(hint)hint.textContent=cloud?tr("يرسل الصوت إلى Groq، ويستخدمه للتدقيق التلقائي عند تفعيله.","Audio goes to Groq. Automatic proofreading also uses Groq when enabled."):tr("التفريغ والتدقيق محليان. يحتاج تحميل النموذج أول مرة للإنترنت.","Transcription and proofreading run locally. The first model download needs internet.");
     };
     window.mlRefreshLabels=()=>{
@@ -3225,6 +3231,26 @@
     };
     updateVoiceEngineUi();
     if (selEngine) selEngine.addEventListener("change", updateVoiceEngineUi);
+    const _bLocBtn = document.getElementById("btnVoiceLocal");
+    const _bGrqBtn = document.getElementById("btnVoiceGroq");
+    if (_bLocBtn && selEngine) _bLocBtn.addEventListener("click", () => { if (selEngine.value === "groq-whisper") selEngine.value = "whisper-tiny"; selEngine.dispatchEvent(new Event("change")); });
+    if (_bGrqBtn && selEngine) _bGrqBtn.addEventListener("click", () => { selEngine.value = "groq-whisper"; selEngine.dispatchEvent(new Event("change")); });
+    const _wireScale = (id, valId, cb) => {
+      const el = document.getElementById(id);
+      const vl = document.getElementById(valId);
+      if (!el) return;
+      const savedV = localStorage.getItem("ml_" + id);
+      if (savedV) el.value = savedV;
+      if (vl) vl.textContent = el.value + "%";
+      el.addEventListener("input", () => {
+        if (vl) vl.textContent = el.value + "%";
+        localStorage.setItem("ml_" + id, el.value);
+        if (cb) cb();
+      });
+    };
+    _wireScale("gfxScale", "gfxScaleVal", () => { try { refreshGfxPreview(); } catch (_) {} });
+    _wireScale("hlTitleScale", "hlTitleScaleVal", () => { if (window.mlSamples) window.mlSamples(); });
+    _wireScale("hlCapScale", "hlCapScaleVal", () => { if (window.mlSamples) window.mlSamples(); });
 
     async function extractTextFromDocxFile(file) {
       const name = String(file.name || "").toLowerCase();
@@ -3307,18 +3333,52 @@
       const stBadge = document.getElementById("voiceSrtStatus");
       try {
         btnVoice.disabled = true;
-        const vEngine = document.getElementById("selVoiceEngine")?.value || "whisper-tiny";
+        const vEngine = document.getElementById("selVoiceEngine")?.value || "groq-whisper";
         const groq=vEngine==="groq-whisper";
         const transcribe=groq?transcribeVoiceWithGroqV34:transcribeVoiceWithWhisperTiny;
         const file=inp.files[0],language=gv("selVoiceLang");
         const stat=hasNode&&file.path&&fs.existsSync(file.path)?fs.statSync(file.path):file;
         const stamp=JSON.stringify([stat.mtimeMs||stat.lastModified,stat.size,vEngine,language]);
+        const setVoiceProg = (pct, label, doneOk) => {
+          const wrap = document.getElementById("voiceProgressWrap");
+          const bar = document.getElementById("voiceProgressBar");
+          const txt = document.getElementById("voiceProgressText");
+          const pEl = document.getElementById("voiceProgressPct");
+          const p = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+          const rem = Math.max(0, 100 - p);
+          if (wrap) wrap.style.display = "block";
+          if (bar) {
+            bar.style.width = p + "%";
+            bar.style.background = doneOk ? "#10b981" : "var(--primary-red)";
+          }
+          if (pEl) pEl.textContent = doneOk ? "✅ 100%" : (p + "%");
+          if (txt) txt.textContent = doneOk ? ("✅ " + label) : (`${label} — المتبقي ${rem}%`);
+          if (stBadge) stBadge.textContent = doneOk ? "✅ تم التفريغ" : `${p}%`;
+        };
+        setVoiceProg(5, groq ? "جاري تجهيز الصوت لـ Groq" : "جاري تجهيز Whisper المحلي", false);
+        const onVoiceStatus = (msg) => {
+          const s = String(msg || "");
+          const mFrac = s.match(/(\d+)\s*\/\s*(\d+)/);
+          const mPct = s.match(/(\d+)\s*%/);
+          if (mFrac) {
+            const cur = Number(mFrac[1]), tot = Math.max(1, Number(mFrac[2]));
+            const p = Math.min(88, 12 + Math.round((cur / tot) * 76));
+            setVoiceProg(p, `جاري التفريغ (${cur}/${tot})`, false);
+          } else if (mPct) {
+            setVoiceProg(Math.min(88, Number(mPct[1])), "جاري التفريغ", false);
+          } else if (s.includes("تجهيز")) {
+            setVoiceProg(12, s, false);
+          } else {
+            if (stBadge) stBadge.textContent = s;
+          }
+        };
         const data=lastVoice&&lastVoice.file===file&&lastVoice.stamp===stamp?
-          lastVoice.data:await transcribe(file,msg=>{stBadge.textContent=msg;},language);
+          lastVoice.data:await transcribe(file,onVoiceStatus,language,scriptText);
         if(data.length)lastVoice={file,stamp,data};
         if(file!==inp.files[0]||language!==gv("selVoiceLang")||vEngine!==gv("selVoiceEngine"))throw Error("اتغيّرت إعدادات التفريغ أو الملف، أعد المحاولة بالاختيارات الجديدة.");
         if(original!==gv("txtSrtContent"))throw Error("تغير نص الترجمة أثناء التفريغ، تم الاحتفاظ بتعديلاتك.");
         if(scriptText!==gv("txtVoiceScript").trim())throw Error(tr("تغيّر السكريبت أثناء التفريغ. أعد المحاولة لاستخدام النص الجديد.","Script changed during transcription. Retry to use the new text."));
+        setVoiceProg(92, "جاري مطابقة وتنسيق الترجمة", false);
         const raw=await alignSrtWithOriginalScript(data,scriptText);
         proofUndo=null;document.getElementById("btnUndoProof").disabled=true;
         ML_HIGHLIGHTS=ML_HIGHLIGHTS.filter(h=>!/^(auto_|exact_|script_)/.test(h.id));renderHighlightList();
@@ -3326,10 +3386,10 @@
         box.value=raw;
         box.dispatchEvent(new Event("input"));
         const auto=document.getElementById("chkAutoProofreadAfterSrt").checked;
-        if(auto)await window.__mlRunFastAiProofread(groq?"groq":"offline");
+        if(auto){ setVoiceProg(96, "جاري التدقيق الإملائي التلقائي", false); await window.__mlRunFastAiProofread(groq?"groq":"offline"); }
         const track=currentTrack();
-        stBadge.textContent=track.words.some(w=>w.estimated)?tr("يشمل توقيتًا تقديريًا","Includes estimates"):tr("توقيت الكلمات","Word timestamps");
-        toast("تم التفريغ • "+track.rows.length+" سطر");
+        setVoiceProg(100, `تم التفريغ بنجاح (${track.rows.length} سطر)`, true);
+        toast("✅ تم التفريغ بنجاح • "+track.rows.length+" سطر");
       } catch (e) {
         if (stBadge) stBadge.textContent = tr("خطأ","Error");
         toast(e.message, true);
@@ -5269,13 +5329,14 @@ ${clipsXml}
 
 
 /* === v34/v36: Groq Whisper Large v3 Turbo (Word-Level Exact Timestamps) + Live API Key Tester === */
-async function transcribeVoiceWithGroqV34(file,onStatus,language) {
+async function transcribeVoiceWithGroqV34(file,onStatus,language,scriptHint) {
   const keys=parseKeyPoolV33(getSettings().keyGroq);
   if(!keys.length)throw Error("أضف مفتاح Groq من الإعدادات.");
   const lang=language||gv("selVoiceLang")||"ar";
   async function send(blob,name,offset,limit){
     let error="";
-    for(const model of ["whisper-large-v3-turbo","whisper-large-v3"]){
+    const _arPrompt = (scriptHint && String(scriptHint).trim()) ? String(scriptHint).replace(/\s+/g, " ").trim().slice(0, 220) : (lang === "ar" ? "ترجمة عربية فصحى واضحة ودقيقة إملائياً مع الحفاظ على جميع العناوين والفقرات وعلامات الترقيم." : "");
+    for(const model of ["whisper-large-v3","whisper-large-v3-turbo"]){
       for(const key of keys){
         const fd=new FormData();
         fd.append("file",blob,name);
@@ -5284,6 +5345,7 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language) {
         fd.append("response_format","verbose_json");
         for(const level of ["word","segment"])fd.append("timestamp_granularities[]",level);
         if(lang!=="auto")fd.append("language",lang);
+        if(_arPrompt)fd.append("prompt",_arPrompt);
         try{
           const res=await fetchBounded("https://api.groq.com/openai/v1/audio/transcriptions",{
             method:"POST",headers:{Authorization:"Bearer "+key},body:fd
@@ -5353,7 +5415,7 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language) {
     // Sample positions in 16 kHz mono s16. Prefer the quietest 80 ms near each five-minute cut.
     const rate=32000,parts=[];
     for(let pos=0;pos<length;){
-      let end=Math.min(length,pos+rate*300);
+      let end=Math.min(length,pos+rate*120);
       if(end<length){
         const tail=Buffer.alloc(rate*5);
         fs.readSync(fd,tail,0,tail.length,end-tail.length);
@@ -5398,50 +5460,112 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language) {
 document.addEventListener("DOMContentLoaded", () => {
   const btnTest = document.getElementById("btnTestAllApiKeys");
   if (!btnTest) return;
+
+  function classifyApiErr(status, rawMsg) {
+    const m = String(rawMsg || "").toLowerCase();
+    if (status === 429 || m.includes("quota") || m.includes("rate limit") || m.includes("resource_exhausted") || m.includes("too many requests") || m.includes("limit exceeded")) {
+      return "⚠️ الليمت خلص / تجاوز الحد المسموح (Quota / 429)";
+    }
+    if (status === 402 || m.includes("insufficient_quota") || m.includes("balance") || m.includes("billing") || m.includes("credit")) {
+      return "⚠️ الرصيد غير كافٍ أو الفوترة متوقفة (402)";
+    }
+    if (status === 401 || status === 403 || m.includes("invalid") || m.includes("api_key_invalid") || m.includes("unauthorized") || m.includes("expired") || m.includes("permission")) {
+      return "❌ المفتاح غير صالح أو منتهي (Invalid Key)";
+    }
+    if (m.includes("failed to fetch") || m.includes("network") || m.includes("enotfound") || m.includes("timeout")) {
+      return "⚠️ خطأ اتصال بالإنترنت";
+    }
+    return `❌ خطأ (${status || "?"}): ${String(rawMsg || "غير معروف").slice(0, 80)}`;
+  }
+
+  async function probeGeminiKey(key) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetchBounded(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: "OK" }] }], generationConfig: { maxOutputTokens: 4 } })
+      }, 15000);
+      if (res.ok) return "✅ شغال (صالح — gemini-2.5-flash)";
+      let msg = "";
+      try { const j = await res.json(); msg = j.error?.message || j.error?.status || ""; } catch (_) {}
+      return classifyApiErr(res.status, msg);
+    } catch (e) {
+      return classifyApiErr(0, e.message);
+    }
+  }
+
+  async function probeGroqKey(key) {
+    try {
+      const res = await fetchBounded("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+        body: JSON.stringify({ model: "llama-3.1-8b-instant", messages: [{ role: "user", content: "OK" }], max_tokens: 4 })
+      }, 15000);
+      if (res.ok) return "✅ شغال (صالح — Groq جاهز للنص وتفريغ الصوت)";
+      let msg = "";
+      try { const j = await res.json(); msg = j.error?.message || j.error?.code || ""; } catch (_) {}
+      return classifyApiErr(res.status, msg);
+    } catch (e) {
+      return classifyApiErr(0, e.message);
+    }
+  }
+
+  async function probeSimpleGet(url, headers) {
+    try {
+      const res = await fetchBounded(url, { method: "GET", headers: headers || {} }, 12000);
+      if (res.ok) return "✅ شغال (صالح)";
+      let msg = "";
+      try { msg = await res.text(); } catch (_) {}
+      return classifyApiErr(res.status, msg);
+    } catch (e) {
+      return classifyApiErr(0, e.message);
+    }
+  }
+
   btnTest.addEventListener("click", async () => {
     const outEl = document.getElementById("apiKeysTestResult");
     btnTest.disabled = true;
-    if (outEl) outEl.textContent = "⏳ جاري اختبار كل المفاتيح...";
+    if (outEl) outEl.textContent = "⏳ جاري فحص كل المفاتيح بدقة...";
     const report = [];
     try {
-    const gemKeys = parseKeyPoolV33(document.getElementById("keyGemini")?.value || getHiddenDefaultKey("keyGemini"));
-    const groqKeys = parseKeyPoolV33(document.getElementById("keyGroq")?.value || getHiddenDefaultKey("keyGroq"));
-    const dsKey = (document.getElementById("keyDeepSeek")?.value || "").trim();
-    const oaiKey = (document.getElementById("keyOpenAI")?.value || "").trim();
-    const orKey = (document.getElementById("keyOtherAi")?.value || "").trim();
+      const gemKeys = parseKeyPoolV33(document.getElementById("keyGemini")?.value || getHiddenDefaultKey("keyGemini"));
+      const groqKeys = parseKeyPoolV33(document.getElementById("keyGroq")?.value || getHiddenDefaultKey("keyGroq"));
+      const dsKey = (document.getElementById("keyDeepSeek")?.value || "").trim();
+      const oaiKey = (document.getElementById("keyOpenAI")?.value || "").trim();
+      const orKey = (document.getElementById("keyOtherAi")?.value || "").trim();
+      const pexKey = (document.getElementById("keyPexels")?.value || getHiddenDefaultKey("keyPexels") || "").trim();
+      const pixKey = (document.getElementById("keyPixabay")?.value || getHiddenDefaultKey("keyPixabay") || "").trim();
+      const gipKey = (document.getElementById("keyGiphy")?.value || getHiddenDefaultKey("keyGiphy") || "").trim();
+      const fsKey = (document.getElementById("keyFreesound")?.value || getHiddenDefaultKey("keyFreesound") || "").trim();
 
-    if (gemKeys.length) {
       for (let i = 0; i < gemKeys.length; i++) {
-        try {
-          const r = await callGeminiWithFailover("Reply with OK only.", gemKeys[i],null,null,true);
-          report.push(`✅ Gemini Key #${i + 1}: شغال (${r.model})`);
-        } catch (e) {
-          report.push(`❌ Gemini Key #${i + 1}: ${e.message.slice(0, 75)}`);
-        }
+        report.push(`Gemini #${i + 1}: ${await probeGeminiKey(gemKeys[i])}`);
       }
-    }
-    if (groqKeys.length) {
       for (let i = 0; i < groqKeys.length; i++) {
-        const r = await callOpenAiCompatibleProviderV34("groq", groqKeys[i], "", "Reply with OK only.");
-        report.push(r.ok ? `✅ Groq Key #${i + 1}: شغال (${r.model})` : `❌ Groq Key #${i + 1}: ${String(r.error).slice(0, 75)}`);
+        report.push(`Groq #${i + 1}: ${await probeGroqKey(groqKeys[i])}`);
       }
-    }
-    if (dsKey) {
-      const r = await callOpenAiCompatibleProviderV34("deepseek", dsKey, "", "Reply with OK only.");
-      report.push(r.ok ? `✅ DeepSeek: شغال (${r.model})` : `❌ DeepSeek: ${String(r.error).slice(0, 75)}`);
-    }
-    if (oaiKey) {
-      const r = await callOpenAiCompatibleProviderV34("openai", oaiKey, "", "Reply with OK only.");
-      report.push(r.ok ? `✅ ChatGPT / OpenAI: شغال (${r.model})` : `❌ ChatGPT / OpenAI: ${String(r.error).slice(0, 75)}`);
-    }
-    if (orKey) {
-      const r = await callOpenAiCompatibleProviderV34("openrouter", orKey, "", "Reply with OK only.");
-      report.push(r.ok ? `✅ OpenRouter: شغال (${r.model})` : `❌ OpenRouter: ${String(r.error).slice(0, 75)}`);
-    }
-    if (!report.length) report.push("⚠️ لم يتم إدخال أي مفتاح API للاختبار.");
-    if (outEl) outEl.textContent = report.join("\n");
+      if (dsKey) {
+        const r = await callOpenAiCompatibleProviderV34("deepseek", dsKey, "", "OK");
+        report.push(r.ok ? `DeepSeek: ✅ شغال (${r.model})` : `DeepSeek: ${classifyApiErr(r.status || 0, r.error)}`);
+      }
+      if (oaiKey) {
+        const r = await callOpenAiCompatibleProviderV34("openai", oaiKey, "", "OK");
+        report.push(r.ok ? `OpenAI: ✅ شغال (${r.model})` : `OpenAI: ${classifyApiErr(r.status || 0, r.error)}`);
+      }
+      if (orKey) {
+        const r = await callOpenAiCompatibleProviderV34("openrouter", orKey, "", "OK");
+        report.push(r.ok ? `OpenRouter: ✅ شغال (${r.model})` : `OpenRouter: ${classifyApiErr(r.status || 0, r.error)}`);
+      }
+      if (pexKey) report.push(`Pexels: ${await probeSimpleGet("https://api.pexels.com/v1/search?query=sky&per_page=1", { Authorization: pexKey })}`);
+      if (pixKey) report.push(`Pixabay: ${await probeSimpleGet("https://pixabay.com/api/?key=" + encodeURIComponent(pixKey) + "&q=sky&per_page=3")}`);
+      if (gipKey) report.push(`GIPHY: ${await probeSimpleGet("https://api.giphy.com/v1/gifs/search?api_key=" + encodeURIComponent(gipKey) + "&q=ok&limit=1")}`);
+      if (fsKey) report.push(`Freesound: ${await probeSimpleGet("https://freesound.org/apiv2/search/text/?query=click&page_size=1&token=" + encodeURIComponent(fsKey))}`);
+
+      if (!report.length) report.push("⚠️ لا توجد مفاتيح API مضافة للفحص.");
+      if (outEl) outEl.textContent = report.join("\n");
     } catch (err) {
-      if (outEl) outEl.textContent = "تعذّر إجراء الاختبار. " + err.message;
+      if (outEl) outEl.textContent = "تعذّر إجراء الفحص: " + err.message;
     } finally { btnTest.disabled = false; }
   });
 });
@@ -5864,8 +5988,10 @@ document.addEventListener("DOMContentLoaded", () => {
     function toggleSources() {
       const sel = document.getElementById("selStockType");
       const bridgeCard = document.getElementById("cardExtStockBridge");
+      const secKeys = document.getElementById("apiKeysSecretSection");
       if (!unlocked) {
         unlocked = true;
+        window.__ML_SECRET_UNLOCKED = true;
         if (sel) {
           for (let i = EXTRA_SOURCES.length - 1; i >= 0; i--) {
             const item = EXTRA_SOURCES[i];
@@ -5880,8 +6006,12 @@ document.addEventListener("DOMContentLoaded", () => {
           sel.value = "wiki_photos";
         }
         if (bridgeCard) bridgeCard.style.display = "";
+        if (secKeys) secKeys.style.display = "block";
+        if (window.__mlRefreshTaskList) window.__mlRefreshTaskList();
+        if (typeof toast === "function") toast("🔓 تم إظهار المفاتيح والمصادر المتقدمة");
       } else {
         unlocked = false;
+        window.__ML_SECRET_UNLOCKED = false;
         if (sel) {
           Array.from(sel.options || []).forEach((o) => {
             if (EXTRA_VALS.has(o.value)) o.remove();
@@ -5889,6 +6019,9 @@ document.addEventListener("DOMContentLoaded", () => {
           if (sel.options && sel.options.length > 0) sel.selectedIndex = 0;
         }
         if (bridgeCard) bridgeCard.style.display = "none";
+        if (secKeys) secKeys.style.display = "none";
+        if (window.__mlRefreshTaskList) window.__mlRefreshTaskList();
+        if (typeof toast === "function") toast("🔒 تم إخفاء المفاتيح والمصادر المتقدمة");
       }
       keyBuf = "";
     }

@@ -87,8 +87,10 @@ function render(cv,s,raw={},t,tm){
  width=Math.max(width,c.measureText(sub).width);
  const r=Math.max(big?340:214,Math.min(big?603:505,width/2+(big?95:72)));
  const margin=w*.0625;
- const x=raw.position==="center"?w/2:raw.position==="left"?margin+r:w-margin-r;
+ const userScale=Math.max(.4,Math.min(1.5,(Number(raw.scale)||100)/100));
+ const x=raw.position==="center"?w/2:raw.position==="left"?margin+r*userScale:w-margin-r*userScale;
  c.translate(x,big?h*.49:h*.805);
+ if(userScale!==1)c.scale(userScale,userScale);
  c.globalAlpha=clamp(q*5);
  const side=raw.position==="left"?-1:1;
  if(i%4===0)c.scale(.87+p*.13,.87+p*.13);
