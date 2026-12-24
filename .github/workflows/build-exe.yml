@@ -33,46 +33,20 @@ jobs:
           $pkg = Get-Content -Raw -Path package.json | ConvertFrom-Json
           $pkg.build.publish[0].owner = $owner
           $pkg.build.publish[0].repo = $repo
+          foreach ($file in "desktop-app/main.js","extension/client/app.js") {
+            (Get-Content $file -Raw).Replace("m137418529630mmmm-glitch/MediaLab-Premiere-AI",$repoFull) | Set-Content $file -Encoding UTF8
+          }
+          Set-Content extension/client/api-config.js "window.MEDIALAB_DEFAULT_KEYS={};" -Encoding UTF8
           $pkg | ConvertTo-Json -Depth 20 | Set-Content -Path package.json -Encoding UTF8
           Write-Output "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
           Write-Host "Configured Auto-Updater for $owner/$repo (v$($pkg.version))"
-
-      - name: Inject API Keys from GitHub Secrets (Base64 Hidden)
-        shell: pwsh
-        env:
-          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
-          GROQ_API_KEYS: ${{ secrets.GROQ_API_KEYS }}
-          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:GEMINI_API_KEYS) -and [string]::IsNullOrWhiteSpace($env:GROQ_API_KEYS) -and [string]::IsNullOrWhiteSpace($env:PIXABAY_API_KEY)) {
-            Write-Host "No GitHub Secrets set — keeping extension/client/api-config.js created by Add-API-Keys.cmd."
-            exit 0
-          }
-          function ToB64([string]$val) {
-            if ([string]::IsNullOrWhiteSpace($val)) { return "" }
-            return [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($val.Trim()))
-          }
-          $obj = [ordered]@{
-            _gk = (ToB64 $env:GEMINI_API_KEYS)
-            _gq = (ToB64 $env:GROQ_API_KEYS)
-            _px = (ToB64 $env:PIXABAY_API_KEY)
-            keyGemini = ""
-            keyGroq = ""
-            keyPexels = ""
-            keyPixabay = ""
-            keyGiphy = ""
-            keyFreesound = ""
-          }
-          $js = "window.MEDIALAB_DEFAULT_KEYS = " + ($obj | ConvertTo-Json -Depth 5) + ";"
-          Set-Content -Path "extension/client/api-config.js" -Value $js -Encoding UTF8
-          Write-Host "Injected API keys into extension/client/api-config.js"
 
       - name: Install Desktop App Dependencies
         run: npm install --no-audit --no-fund
 
       - name: Install MCP Server & Whisper Tiny Packages
         working-directory: mcp-server
-        run: npm install --omit=dev --no-audit --no-fund
+        run: npm ci --omit=dev --no-audit --no-fund
 
       - name: Build Windows Installer (.exe + .blockmap + latest.yml)
         run: npm run dist

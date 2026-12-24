@@ -6,6 +6,7 @@ echo   MediaLab AI Studio - Online MCP for Mobile Gemini
 echo ============================================================
 echo.
 
+set "PATH=%LOCALAPPDATA%\MediaLab-AI-Studio-Runtimes\node;%LOCALAPPDATA%\MediaLab-AI-Studio-Runtimes\cloudflared;%PATH%"
 set "NODE_BIN=node"
 if exist "%~dp0runtime\node\node.exe" set "NODE_BIN=%~dp0runtime\node\node.exe"
 
@@ -30,7 +31,7 @@ timeout /t 2 >nul
 
 if not exist "%CF_BIN%" (
   where cloudflared >nul 2>nul
-  if %ERRORLEVEL% NEQ 0 (
+  if errorlevel 1 (
     echo.
     echo [INFO] cloudflared is not installed yet.
     echo Install it once with: winget install Cloudflare.cloudflared

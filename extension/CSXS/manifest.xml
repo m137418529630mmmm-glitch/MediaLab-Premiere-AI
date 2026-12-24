@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="11.0" ExtensionBundleId="com.medialab.premiere.ai" ExtensionBundleVersion="1.46.0"
+<ExtensionManifest Version="11.0" ExtensionBundleId="com.medialab.premiere.ai" ExtensionBundleVersion="1.0.5"
   ExtensionBundleName="MediaLab AI Studio" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.medialab.premiere.ai.panel" Version="1.0.0" />
+    <Extension Id="com.medialab.premiere.ai.panel" Version="1.0.5" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

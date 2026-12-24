@@ -1,6 +1,6 @@
 {
   "name": "medialab-premiere-ai-studio",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "MediaLab AI Studio — Smart Installer, Mobile MCP Tunnel & Auto-Updater for Adobe Premiere Pro",
   "main": "desktop-app/main.js",
   "author": "MediaLab Publishing",
@@ -57,6 +57,22 @@
       {
         "from": "README-AR.md",
         "to": "README-AR.md"
+      },
+      {
+        "from": "scripts/repair-ffmpeg.ps1",
+        "to": "scripts/repair-ffmpeg.ps1"
+      },
+      {
+        "from": "3-Repair-FFmpeg.bat",
+        "to": "3-Repair-FFmpeg.bat"
+      },
+      {
+        "from": "scripts/download-runtimes.ps1",
+        "to": "scripts/download-runtimes.ps1"
+      },
+      {
+        "from": "scripts/check-tools.ps1",
+        "to": "scripts/check-tools.ps1"
       }
     ],
     "win": {

@@ -42,7 +42,7 @@ async function callPremiere(action, params = {}) {
 function createMediaLabMcpServer() {
   const server = new McpServer({
     name: "medialab-premiere-ai",
-    version: "1.46.0"
+    version: "1.0.5"
   });
 
   server.tool(
@@ -244,7 +244,7 @@ function createMediaLabMcpServer() {
 
   server.tool(
     "list_graphic_styles",
-    "List the built-in animated title (30) and lower-third (50) styles with their numbers.",
+    "List the built-in animated title and lower-third styles with their numbers.",
     {},
     async () => {
       const res = await callPremiere("list_graphics", {});
@@ -256,8 +256,8 @@ function createMediaLabMcpServer() {
     "add_graphic",
     "Render an animated title or lower third (original built-in designs, Arabic supported) as a transparent clip and place it at the playhead. Use list_graphic_styles for style numbers.",
     {
-      kind: z.enum(["title", "lower_third"]).describe("title = full-screen title (styles 1-30), lower_third = name/caption bar (styles 1-50)"),
-      style: z.number().int().min(1).max(50).default(1),
+      kind: z.enum(["title", "lower_third"]).describe("title = full-screen title, lower_third = name/caption bar. Use an index from list_graphic_styles."),
+      style: z.number().int().min(1).default(1),
       text: z.string().describe("Main text, e.g. a name or title"),
       subtitle: z.string().default("").describe("Optional second line"),
       durationSec: z.number().min(2).max(30).default(5),
@@ -570,7 +570,7 @@ if (isHttp) {
         bridgeOk = hr.ok;
       } catch (_) {}
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.46.0", bridgeReachable: bridgeOk }));
+      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.5", bridgeReachable: bridgeOk }));
       return;
     }
 

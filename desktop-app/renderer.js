@@ -36,11 +36,11 @@
     document.getElementById("sidebarVersion").textContent = `الإصدار v${st.appVersion}`;
     document.getElementById("updCurrentVersion").textContent = `v${st.appVersion}`;
 
-    setDot("stExt", st.extInstalled, "stExtTxt", st.extInstalled ? "مثبتة وجاهزة داخل Premiere" : "غير مثبتة بعد — اضغط زر التثبيت");
+    setDot("stExt", st.extInstalled, "stExtTxt", st.extInstalled ? "الإضافة المثبتة v"+st.installedVersion+(st.installedVersion===st.appVersion?"":" • راجع الإصدار") : "غير مثبتة بعد — اضغط زر التثبيت");
     setDot("stCep", st.cepDebug, "stCepTxt", st.cepDebug ? "مفعّل (CSXS 9–14)" : "سيُفعّل تلقائياً عند التثبيت");
     setDot("stFf", st.ffmpegSource !== "missing", "stFfTxt", sourceLabel(st.ffmpegSource));
     setDot("stNode", st.nodeSource !== "missing", "stNodeTxt", sourceLabel(st.nodeSource));
-    setDot("stWhisper", st.whisperReady && st.mcpSdkReady, "stWhisperTxt", st.whisperReady ? "مدمجة وجاهزة أوفلاين" : "ستُثبت تلقائياً عند التشغيل");
+    setDot("stWhisper", st.whisperReady && st.mcpSdkReady, "stWhisperTxt", st.whisperReady && st.mcpSdkReady ? "تم التحقق من المكتبات. يحتاج النموذج إلى تنزيل أول مرة" : "لم يكتمل الفحص. شغّل تثبيت الأدوات");
     setDot("stCf", st.cloudflaredSource !== "missing", "stCfTxt", sourceLabel(st.cloudflaredSource));
   }
 
@@ -115,6 +115,7 @@
     showToast("✅ رابط الموبايل جاهز للنسخ!");
   });
   api.onTunnelStopped(() => {
+    txtUrl.value = ""; urlBox.classList.add("hidden");
     btnStart.disabled = false;
     btnStop.disabled = true;
   });
@@ -124,10 +125,14 @@
     btnStop.disabled = false;
     urlBox.classList.add("hidden");
     logBox.textContent = "جاري تشغيل نفق الموبايل...";
-    await api.startTunnel();
+    try {
+      const started = await api.startTunnel();
+      if (!started.ok) { btnStart.disabled = false; btnStop.disabled = true; }
+    } catch (e) { btnStart.disabled = false; btnStop.disabled = true; showToast(e.message); }
   });
   btnStop.addEventListener("click", async () => {
     await api.stopTunnel();
+    txtUrl.value = ""; urlBox.classList.add("hidden");
     btnStart.disabled = false;
     btnStop.disabled = true;
     logBox.textContent += "\n[INFO] تم إيقاف النفق.";

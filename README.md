@@ -1,31 +1,13 @@
-# MediaLab AI Studio v1.0.0 — Windows EXE + Transitions Studio + Auto-Updater
+# MediaLab AI Studio 1.0.5
 
-مشروع GitHub جاهز لبناء برنامج ويندوز (`.exe`) تلقائياً فور رفع الملفات، متوافق مع **Adobe Premiere Pro 2022 و2024 وأحدث**، ويشمل:
+Windows x64 source package with a direct per-user Premiere CEP installer. Close Premiere, extract to a persistent writable folder and run 1-Install-MediaLab-Premiere.bat. It enables CEP debug mode for the current user, keeps an existing panel backup under %APPDATA%\MediaLab-Premiere-AI and installs missing tools. Use 4-Check-Setup.bat for diagnostics and 3-Repair-FFmpeg.bat for encoder repair. First use of a local speech model needs internet access. Cloud services need your own keys.
 
-- **بناء ونشر فوري على GitHub Actions**: بمجرد عمل `push` على `main` يبدأ البناء تلقائياً ويُنشئ Release جاهز بملف `MediaLab-AI-Studio-Setup-1.0.0.exe`.
-- **تحديث تلقائي (Auto-Update)**: يرتبط البرنامج تلقائياً بمستودعك على GitHub (بدون تعديل يدوي للاسم)، وعند رفع أي إصدار جديد يتحدث البرنامج عند المستخدمين تلقائياً.
-- **فحص ذكي للأدوات (Smart Runtime)**: يفحص جهازك أولاً؛ لو `FFmpeg` أو `Node.js` أو `Cloudflared` موجودين بالفعل لا يعيد تحميلهم، ويحمّل الناقص فقط في مجلد خاص بالبرنامج.
-- **حذف نظيف بالكامل (Clean Uninstall)**: عند مسح البرنامج من الويندوز، تُحذف الإضافة من Premiere Pro وكل الأدوات المحمّلة داخل البرنامج تلقائياً.
-- **برنامج الانتقالات (Transitions Studio)**: معاينة حية وتصدير مباشر بفيديو شفاف (`ProRes 4444 .mov` / `QuickTime Alpha` / `MP4`).
+Open Preview.html for the interactive design gallery. Use Ctrl+K inside the extension to find a tool. In Highlights, set the caption and heading tracks, duration, positioning and style modes independently. The defaults are V2 and V3. Load a voice recording and script, proofread, then review or insert. Use a Markdown heading or a Word Heading style for a section, and double asterisks for a phrase. A plain multiword SRT cue only provides estimated internal word times. Keep its .words.json companion for reloading word timing.
 
----
+See START-HERE-AR.md for the workflow in Arabic and TESTS-AR.md for verification scope. This archive installs the panel and contains desktop source. It does not publish a GitHub release or replace an existing desktop executable.
 
-## طريقة الرفع على GitHub (يبدأ البناء فوراً)
+## Development
 
-```bash
-git init
-git add .
-git commit -m "Release v1.0.0"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
-git push -u origin main
-```
+Install Node, FFmpeg and ffprobe. Run npm ci in mcp-server. For the test harness run npm install and npm test in tests. On Linux the Chromium tests use @sparticuz/chromium by default. Set CHROME to an existing Chromium binary for a different installation. ML_PREVIOUS can point at a clean 1.0.4 extension folder for the migration test. The default fixture reproduces the legacy version mismatch.
 
-1. فور الرفع، افتح تبويب **Actions** وستجد البناء شغالاً تلقائياً.
-2. بعد ~3 دقائق ستجد ملف **`MediaLab-AI-Studio-Setup-1.0.0.exe`** جاهزاً في صفحة **Releases** (وكذلك في **Artifacts**).
-
-## طريقة إصدار تحديث جديد يتحدث تلقائياً عند المستخدمين
-
-1. عدّل الكود ثم غيّر رقم النسخة في ملف `package.json` (مثلاً `"version": "1.0.1"`).
-2. اعمل `git push` على GitHub.
-3. سيُبنى التحديث ويُنشر تلقائياً في **Releases** مع ملف `latest.yml`، وبمجرد فتح المستخدم للبرنامج سيحمّل التحديث ويثبته تلقائياً!
+For a local desktop build run npm install and npm run dist at the project root on Windows after installing the MCP dependencies. Review the configured GitHub repository before enabling release automation. The included workflow publishes on pushes to main or master or manual dispatch. Keep personal API keys out of source control. Each bundled typeface includes its license in extension/client/fonts.

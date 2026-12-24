@@ -1,0 +1,84 @@
+Full run, ML_PREVIOUS = original 1.0.4 extension
+
+> test
+> node static.cjs && node timing.cjs && node desktop.cjs && node mcp.cjs && node browser.cjs && node gallery.cjs && node panel.cjs
+
+PASS 16 JS/JSX files and 36 JSX bindings
+PASS 10k words, alignment + progressive grouping (ms) 63 seven categories, repeated speech, gaps, edit guards
+PASS real FFmpeg + simulated local Tiny, Base, unsupported word timestamps and CLI SRT
+PASS speech onset after 220 ms of silence, preserved connected speech
+PASS unspoken title and emphasis, simultaneous lanes, trims, offset, conflict and shuffle cycles
+PASS 1.0.4 -> 1.0.5, same release, version mismatch and damaged patch
+PASS Electron simulated install, upgrade, settings retention and incomplete package
+PASS MCP 32 tools, 30 panel actions
+{
+  tasks: 23,
+  locales: 2,
+  tabs: 7,
+  buttons: 77,
+  bad: [],
+  titles: 104,
+  transitions: 10,
+  like: 18,
+  photoCounts: [ 6, 6, 6, 6, 4, 3 ],
+  alternatives: 55
+}
+PASS local interactive gallery, alpha midpoint and tails, title margins { total: 149, tested: 31, loaded: 20 }
+PASS CEP-only Node, HTTP bridge, real JSX project info
+ffmpeg /usr/bin/ffmpeg
+PASS missing binary, retry, BOM runtime, quoted directory
+PASS image library, changed image, photo, thumbnail, V1, templates 9 backgrounds 8
+PASS audio, no audio, silence, word counts and progressive SRT
+PASS 149 FFmpeg renders + ffprobe, 12 frames per style at 320x180
+gfx_edit-lower-1_beb97db9fd79b3fd1135e8c5_my1blag6.mov prores yuva444p12le 320 180 24
+gfx_edit-lower-1_beb97db9fd79b3fd1135e8c5_my1blag6.mov prores yuva444p12le 320 180 24
+ML_TR_trans-1_812756f74eb7ea94b8403ff4_my1blag6.mov prores yuva444p12le 320 180 7
+PASS encoder failure cleanup, duplicate render, drag, overlay
+hl_edit-lower-1_36ebd29d7d754e6ea3156eb1_my1blag6.mov prores yuva444p12le 320 180 60
+hl_edit-title-3_b95fb34b1c1749f75a93eea1_my1blag6.mov prores yuva444p12le 320 180 96
+hl_edit-lower-6_8033dfa2aac4658dd26fac2e_my1blag6.mov prores yuva444p12le 320 180 60
+PASS proof -> title V2 + caption V1, fixed, custom and shuffled styles, locked track preflight
+bg_plate0_fee9d591d04f14b71f4e97e6_my1blag6.mp4 h264 yuv420p 1920 1080 48
+photo_tpl_1_06c3e9afbfda2e3804cf34e2_my1blag6.mp4 h264 yuv420p 1920 1080 48
+likesub_101_f3ecf0caf979ece6cd06744f_my1blag6.mov prores yuva444p12le 1920 1080 60
+PASS clip limits, unsplit clip protected, locked tracks, frame capture, storyboard, FilmImpact
+PASS simulated zoom keyframes, selected effect, MOGRT fallback and no-sequence host responses 38
+PASS real 305s audio prep, mock Groq ordered chunks + missing word, numeric guard, undo, precise AI + local highlights, shift and regroup
+PASS mock API key isolation, stock pagination, local download, offline SRT and uploaded highlight refresh
+PASS panel renders, simulated timeline writes 11
+Follow-up regression after Arabic measurement suffix support
+PASS 16 JS/JSX files and 36 JSX bindings
+PASS 10k words, alignment + progressive grouping (ms) 56 seven categories, repeated speech, gaps, edit guards
+PASS real FFmpeg + simulated local Tiny, Base, unsupported word timestamps and CLI SRT
+PASS speech onset after 220 ms of silence, preserved connected speech
+PASS unspoken title and emphasis, simultaneous lanes, trims, offset, conflict and shuffle cycles
+PASS Arabic example, accented unit, 2 headings + 3 highlights
+PASS CEP-only Node, HTTP bridge, real JSX project info
+ffmpeg /usr/bin/ffmpeg
+PASS missing binary, retry, BOM runtime, quoted directory
+PASS image library, changed image, photo, thumbnail, V1, templates 9 backgrounds 8
+PASS audio, no audio, silence, word counts and progressive SRT
+gfx_edit-lower-1_beb97db9fd79b3fd1135e8c5_my1bmuoh.mov prores yuva444p12le 320 180 24
+gfx_edit-lower-1_beb97db9fd79b3fd1135e8c5_my1bmuoh.mov prores yuva444p12le 320 180 24
+ML_TR_trans-1_812756f74eb7ea94b8403ff4_my1bmuoh.mov prores yuva444p12le 320 180 7
+PASS encoder failure cleanup, duplicate render, drag, overlay
+hl_edit-lower-1_36ebd29d7d754e6ea3156eb1_my1bmuoh.mov prores yuva444p12le 320 180 60
+hl_edit-title-3_b95fb34b1c1749f75a93eea1_my1bmuoh.mov prores yuva444p12le 320 180 96
+hl_edit-lower-6_8033dfa2aac4658dd26fac2e_my1bmuoh.mov prores yuva444p12le 320 180 60
+PASS proof -> title V2 + caption V1, fixed, custom and shuffled styles, locked track preflight
+PASS clip limits, unsplit clip protected, locked tracks, frame capture, storyboard, FilmImpact
+PASS simulated zoom keyframes, selected effect, MOGRT fallback and no-sequence host responses 38
+PASS real 305s audio prep, mock Groq ordered chunks + missing word, numeric guard, undo, precise AI + local highlights, shift and regroup
+PASS mock API key isolation, stock pagination, local download, offline SRT and uploaded highlight refresh
+PASS panel renders, simulated timeline writes 8
+Separate cache benchmark. Elapsed times in ms
+BENCH title720p attempt 1 2430
+BENCH title720p attempt 2 2
+MCP package lock check, Linux isolated npm ci
+added 130 packages in 11s
+success
+PowerShell parser. has_error=False indicates no syntax error
+edition/scripts/download-runtimes.ps1 False
+edition/scripts/repair-ffmpeg.ps1 False
+edition/scripts/install-panel.ps1 False
+edition/scripts/check-tools.ps1 False

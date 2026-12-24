@@ -82,6 +82,7 @@ var MediaLabPPRO = (function () {
     var startIdx = Math.min(Math.max(0, prefIdx), maxIdx);
     for (var ti = startIdx; ti <= maxIdx; ti++) {
       var tr = tracks[ti];
+      if (!tr || (tr.isLocked && tr.isLocked())) continue;
       var busy = false;
       for (var ci = 0; ci < tr.clips.numItems; ci++) {
         var cl = tr.clips[ci];
@@ -90,7 +91,7 @@ var MediaLabPPRO = (function () {
       }
       if (!busy) return ti;
     }
-    return startIdx;
+    throw new Error("لا يوجد تراك متاح في هذا الوقت. اختر تراكاً فارغاً أو أضف تراكاً جديداً.");
   }
 
   function tryRemoveTransitionObjES3(trObj) {
@@ -325,58 +326,87 @@ var MediaLabPPRO = (function () {
     try {
       var seq = app.project.activeSequence;
       if (!seq) return fail("No active sequence.");
-      // 1. Prefer selected audio or video clip
-      for (var a = 0; a < seq.audioTracks.numTracks; a++) {
-        var at = seq.audioTracks[a];
-        for (var c = 0; c < at.clips.numItems; c++) {
-          if (at.clips[c].isSelected() && at.clips[c].projectItem) {
-            return ok({
-              mediaPath: at.clips[c].projectItem.getMediaPath(),
-              clipName: at.clips[c].name,
-              startSec: Number(at.clips[c].start.seconds),
-              endSec: Number(at.clips[c].end.seconds),
-              inPointSec: Number(at.clips[c].inPoint.seconds),
-              trackIndex: a
-            });
+      var groups = [seq.audioTracks,seq.videoTracks], fallback = null;
+      for (var kind = 0; kind < groups.length; kind++) {
+        var tracks = groups[kind];
+        for (var ti = 0; ti < tracks.numTracks; ti++) {
+          var clips = tracks[ti].clips;
+          for (var ci = 0; ci < clips.numItems; ci++) {
+            var clip = clips[ci];
+            var selected = clip.isSelected();
+            if (!clip.projectItem || (!selected && fallback)) continue;
+            var mediaPath = "";
+            try { mediaPath = clip.projectItem.getMediaPath(); } catch (ignored) {}
+            if (!mediaPath) continue;
+            var data = {
+              mediaPath:mediaPath, clipName:clip.name, startSec:Number(clip.start.seconds),
+              endSec:Number(clip.end.seconds), inPointSec:Number(clip.inPoint.seconds),
+              trackIndex:ti, sequenceId:String(seq.sequenceID || seq.name), kind:kind ? "video" : "audio"
+            };
+            try { data.retimed = clip.isSpeedReversed() || Math.abs(clip.getSpeed()-1) > 0.0001; } catch (ignoredSpeed) {}
+            if (selected) return ok(data);
+            if (!fallback) fallback = data;
           }
         }
       }
-      for (var v = 0; v < seq.videoTracks.numTracks; v++) {
-        var vt = seq.videoTracks[v];
-        for (var vc = 0; vc < vt.clips.numItems; vc++) {
-          if (vt.clips[vc].isSelected() && vt.clips[vc].projectItem) {
-            return ok({
-              mediaPath: vt.clips[vc].projectItem.getMediaPath(),
-              clipName: vt.clips[vc].name,
-              startSec: Number(vt.clips[vc].start.seconds),
-              endSec: Number(vt.clips[vc].end.seconds),
-              inPointSec: Number(vt.clips[vc].inPoint.seconds),
-              trackIndex: v
-            });
-          }
-        }
-      }
-      // 2. Fallback: first clip on A1 or V1
-      if (seq.audioTracks.numTracks > 0 && seq.audioTracks[0].clips.numItems > 0) {
-        var fc = seq.audioTracks[0].clips[0];
-        if (fc.projectItem) {
-          return ok({
-            mediaPath: fc.projectItem.getMediaPath(),
-            clipName: fc.name,
-            startSec: Number(fc.start.seconds),
-            endSec: Number(fc.end.seconds),
-            inPointSec: Number(fc.inPoint.seconds),
-            trackIndex: 0
-          });
-        }
-      }
-      return fail("No clip found on timeline. Select a clip first.");
-    } catch (e) {
-      return fail("getFirstMediaPathForSilence error: " + e.toString());
-    }
+      return fallback ? ok(fallback) : fail("No clip found on timeline. Select a clip first.");
+    } catch (e) { return fail("getFirstMediaPathForSilence error: " + e.toString()); }
   }
 
-  function insertMediaAtTime(filePath, targetTrackIndex, timeSec, isAudioOnly) {
+  function mediaLength(item, hint) {
+    if (Number(hint) > 0) return Number(hint);
+    try {
+      var len = Number(item.getOutPoint().seconds) - Number(item.getInPoint().seconds);
+      if (isFinite(len) && len > 0 && len < 86400) return len;
+    } catch (ignored) {}
+    return 3.0;
+  }
+
+  function checkOverlayPlan(plan,expected) {
+    try {
+      var seq=app.project.activeSequence;
+      if(!seq)return fail("No active sequence.");
+      var id=String(seq.sequenceID||seq.name);
+      if(expected && expected!==id)return fail("Sequence changed.");
+      var endByTrack={};
+      for(var i=0;i<plan.length;i++){
+        var it=plan[i],tr=seq.videoTracks[it.track],label="V"+(Number(it.track)+1)+" @ "+it.start+"s";
+        if(!tr||it.track>=seq.videoTracks.numTracks)return fail(label+" • Missing track");
+        if(tr.isLocked&&tr.isLocked())return fail(label+" • Locked track");
+        if(it.start<0||!(it.duration>0)||endByTrack[it.track]>it.start+0.00001)return fail(label+" • Timing conflict");
+        var end=it.start+it.duration;
+        endByTrack[it.track]=end;
+        for(var k=0;k<tr.clips.numItems;k++){
+          var clip=tr.clips[k];
+          if(Number(clip.start.seconds)<end-.00001 && Number(clip.end.seconds)>it.start+.00001)return fail(label+" • Occupied track");
+        }
+      }
+      return ok({sequence:id});
+    }catch(e){return fail(String(e));}
+  }
+  function placeOverlays(plan,expected){
+    var count=0;
+    try {
+      var checked=checkOverlayPlan(plan,expected);
+      if(!/["']?ok["']?\s*:\s*true/.test(checked))return checked;
+      var seq=app.project.activeSequence,items=[],i,it;
+      for(i=0;i<plan.length;i++){
+        it=plan[i];
+        if(!(new File(it.file)).exists)return fail("Missing render file.");
+        var bin=getOrCreateMediaLabBinForPath(it.file,"Media");
+        var item=importAndFindItem(bin,it.file);
+        if(!item)return fail("Cannot import "+it.file);
+        items.push(item);
+      }
+      for(i=0;i<plan.length;i++){
+        it=plan[i];var time=new Time();time.seconds=it.start;
+        if(seq.videoTracks[it.track].overwriteClip(items[i],time)===false)throw new Error("V"+(it.track+1));
+        count++;
+      }
+      return ok({inserted:count});
+    }catch(e){return fail("Inserted "+count+" / "+plan.length+" • "+e.toString());}
+  }
+  function insertMediaAtTime(filePath, targetTrackIndex, timeSec, isAudioOnly, durationHint) {
     try {
       if (!app.project) return fail("No active project.");
       var seq = app.project.activeSequence;
@@ -394,13 +424,13 @@ var MediaLabPPRO = (function () {
       var idx = typeof targetTrackIndex === "number" && targetTrackIndex >= 0 ? targetTrackIndex : 1;
 
 if (isAudioOnly) {
-        var aIdx = findFreeTrackES3(seq.audioTracks, idx, tSecNow, 3.0);
-        seq.audioTracks[aIdx].overwriteClip(existing, time);
+        var aIdx = findFreeTrackES3(seq.audioTracks, idx, tSecNow, mediaLength(existing,durationHint));
+        if (seq.audioTracks[aIdx].overwriteClip(existing, time) === false) return fail("Premiere could not insert audio.");
         return ok({ inserted: true, trackType: "audio", trackIndex: aIdx, timeSec: tSecNow, name: existing.name });
       } else {
         var safeIdx = ensureVideoTrack(seq, idx);
-        var vIdx = findFreeTrackES3(seq.videoTracks, safeIdx, tSecNow, 3.0);
-        seq.videoTracks[vIdx].overwriteClip(existing, time);
+        var vIdx = findFreeTrackES3(seq.videoTracks, safeIdx, tSecNow, mediaLength(existing,durationHint));
+        if (seq.videoTracks[vIdx].overwriteClip(existing, time) === false) return fail("Premiere could not insert video.");
         return ok({ inserted: true, trackType: "video", trackIndex: vIdx, timeSec: tSecNow, name: existing.name });
       }
     } catch (e) {
@@ -408,7 +438,7 @@ if (isAudioOnly) {
     }
   }
 
-  function importAndInsertMedia(filePath, targetTrackIndex, insertAtPlayhead, isAudioOnly) {
+  function importAndInsertMedia(filePath, targetTrackIndex, insertAtPlayhead, isAudioOnly, durationHint) {
     try {
       if (!app.project) return fail("No active project.");
       var seq = app.project.activeSequence;
@@ -425,13 +455,13 @@ if (isAudioOnly) {
 
 var tSecNow = Number(time.seconds) || 0;
       if (isAudioOnly) {
-        var aIdx = findFreeTrackES3(seq.audioTracks, idx, tSecNow, 3.0);
-        seq.audioTracks[aIdx].overwriteClip(existing, time);
+        var aIdx = findFreeTrackES3(seq.audioTracks, idx, tSecNow, mediaLength(existing,durationHint));
+        if (seq.audioTracks[aIdx].overwriteClip(existing, time) === false) return fail("Premiere could not insert audio.");
         return ok({ inserted: true, trackType: "audio", trackIndex: aIdx, timeSec: tSecNow, name: existing.name });
       } else {
         var safeIdx = ensureVideoTrack(seq, idx);
-        var vIdx = findFreeTrackES3(seq.videoTracks, safeIdx, tSecNow, 3.0);
-        seq.videoTracks[vIdx].overwriteClip(existing, time);
+        var vIdx = findFreeTrackES3(seq.videoTracks, safeIdx, tSecNow, mediaLength(existing,durationHint));
+        if (seq.videoTracks[vIdx].overwriteClip(existing, time) === false) return fail("Premiere could not insert video.");
         return ok({ inserted: true, trackType: "video", trackIndex: vIdx, timeSec: tSecNow, name: existing.name });
       }
     } catch (e) {
@@ -641,8 +671,21 @@ var tSecNow = Number(time.seconds) || 0;
     try {
       var seq = app.project.activeSequence;
       if (!seq) return fail("No active sequence.");
-      var segments = eval("(" + segmentsJson + ")");
+      var segments = typeof JSON !== "undefined" && JSON.parse ? JSON.parse(segmentsJson) : eval("(" + segmentsJson + ")");
       if (!segments || !segments.length) return fail("No silence segments provided.");
+      for (var si=0;si<segments.length;si++) {
+        var range = segments[si];
+        if (!range || !isFinite(range.start) || !isFinite(range.end) || Number(range.start)<0 || Number(range.end)<=Number(range.start)) return fail("Invalid cut range.");
+        range.start=Number(range.start);range.end=Number(range.end);
+      }
+      segments.sort(function(a,b){return a.start-b.start;});
+      var merged = [];
+      for (var mi=0;mi<segments.length;mi++) {
+        var last = merged[merged.length-1];
+        if (last && segments[mi].start <= last.end) last.end = Math.max(last.end,segments[mi].end);
+        else merged.push(segments[mi]);
+      }
+      segments = merged;
 
       app.enableQE();
       var qeSeq = qe.project.getActiveSequence();
@@ -687,27 +730,27 @@ var tSecNow = Number(time.seconds) || 0;
           try { qeSeq.getAudioTrackAt(at).razor(tcStart); } catch (e) {}
         }
 
-        // Remove the middle silent clip segment with ripple delete
-        var mid = (seg.start + seg.end) / 2;
-        for (var v = 0; v < seq.videoTracks.numTracks; v++) {
-          var vTrack = seq.videoTracks[v];
-          for (var vc = vTrack.clips.numItems - 1; vc >= 0; vc--) {
-            var c = vTrack.clips[vc];
-            if (Number(c.start.seconds) <= mid && Number(c.end.seconds) >= mid) {
-              c.remove(true, true);
-              break;
+        // Validate all splits before removing any media. Never delete an unsplit clip.
+        var groups = [seq.videoTracks, seq.audioTracks], candidates = [];
+        var tolerance = 0.55 / fps;
+        for (var g=0;g<groups.length;g++) {
+          for (var ti=0;ti<groups[g].numTracks;ti++) {
+            var track = groups[g][ti];
+            if (track.isLocked && track.isLocked()) continue;
+            for (var ci=track.clips.numItems-1;ci>=0;ci--) {
+              var piece = track.clips[ci];
+              var st=Number(piece.start.seconds),en=Number(piece.end.seconds);
+              if (en <= seg.start+tolerance || st >= seg.end-tolerance) continue;
+              if (st < seg.start-tolerance || en > seg.end+tolerance) {
+                return fail("تعذّر التحقق من حدود القص. توقّف الحذف. راجع التايم لاين قبل إعادة المحاولة.");
+              }
+              candidates.push(piece);
             }
           }
         }
-        for (var a = 0; a < seq.audioTracks.numTracks; a++) {
-          var aTrack = seq.audioTracks[a];
-          for (var ac = aTrack.clips.numItems - 1; ac >= 0; ac--) {
-            var acClip = aTrack.clips[ac];
-            if (Number(acClip.start.seconds) <= mid && Number(acClip.end.seconds) >= mid) {
-              acClip.remove(true, true);
-              break;
-            }
-          }
+        if (!candidates.length) continue;
+        for (var pi=0;pi<candidates.length;pi++) {
+          if (candidates[pi].remove(true,true) === false) return fail("Premiere could not remove the cut.");
         }
         cutsMade++;
       }
@@ -1786,10 +1829,20 @@ var tSecNow = Number(time.seconds) || 0;
 
   function checkOverlayTrack(seq, overlayTrack) {
     var safe = ensureVideoTrack(seq, overlayTrack);
-    if (safe < 0 || safe >= seq.videoTracks.numTracks) {
+    if (safe !== overlayTrack || safe < 0 || safe >= seq.videoTracks.numTracks) {
       return "تراك الانتقالات V" + (overlayTrack + 1) + " غير موجود. أضف تراك فيديو فاضي فوق الكليبات في بريمير (مثلاً V" + (overlayTrack + 1) + ") ثم أعد المحاولة.";
     }
+    var track = seq.videoTracks[safe];
+    if (track.isLocked && track.isLocked()) return "تراك الانتقالات مقفول.";
     return null;
+  }
+
+  function hasRoom(track, start, duration, ignore) {
+    for (var i=0; i<track.clips.numItems; i++) {
+      var clip=track.clips[i];
+      if (clip !== ignore && Number(clip.start.seconds) < start+duration-0.001 && Number(clip.end.seconds) > start+0.001) return false;
+    }
+    return true;
   }
 
   function placeOverlay(filePath, overlayTrack, timeSec) {
@@ -1805,7 +1858,8 @@ var tSecNow = Number(time.seconds) || 0;
       if (!item) return fail("Could not import overlay: " + filePath);
       var t = new Time();
       t.seconds = Math.max(0, Number(timeSec) || 0);
-      seq.videoTracks[overlayTrack].overwriteClip(item, t);
+      if (!hasRoom(seq.videoTracks[overlayTrack],t.seconds,mediaLength(item))) return fail("يوجد كليب في موضع الانتقال. اختر تراكاً فارغاً.");
+      if (seq.videoTracks[overlayTrack].overwriteClip(item, t) === false) return fail("Premiere rejected the overlay.");
       return ok({ placed: 1, trackIndex: overlayTrack, timeSec: t.seconds });
     } catch (e) {
       return fail("placeOverlay error: " + e.toString());
@@ -1818,7 +1872,7 @@ var tSecNow = Number(time.seconds) || 0;
       if (!seq) return fail("No active sequence open.");
       var bad = checkOverlayTrack(seq, overlayTrack);
       if (bad) return fail(bad);
-      if (overlayTrack === baseTrack) return fail("تراك الانتقالات لازم يكون فوق تراك الفيديو مش نفس التراك.");
+      if (overlayTrack <= baseTrack) return fail("تراك الانتقالات لازم يكون فوق تراك الفيديو مش نفس التراك.");
       var vtBase = seq.videoTracks[baseTrack];
       if (!vtBase) return fail("تراك الفيديو V" + (baseTrack + 1) + " غير موجود.");
       var fps = getFps(seq), tol = Math.max(0.06, 1.6 / fps), cuts = [];
@@ -1862,9 +1916,11 @@ var tSecNow = Number(time.seconds) || 0;
       for (i = 0; i < selectedCuts.length; i++) {
         var t = new Time();
         t.seconds = Math.max(0, selectedCuts[i] - half);
-        try { vt.overwriteClip(items[i % items.length], t); placed++; } catch (e1) {}
+        if (!hasRoom(vt,Number(t.seconds),Number(durSec))) continue;
+        try { if (vt.overwriteClip(items[i % items.length],t) !== false) placed++; } catch (e1) {}
       }
-      return ok({ placed: placed, cuts: cuts.length, skipped: cuts.length - selectedCuts.length, styles: items.length, overlayTrack: overlayTrack });
+      if (!placed) return fail("لم يتم إدراج انتقالات. تحقق من التراك واختر مساحة فارغة.");
+      return ok({ placed: placed, cuts: cuts.length, skipped: cuts.length - placed, styles: items.length, overlayTrack: overlayTrack });
     } catch (e) {
       return fail("placeOverlaysAtCuts error: " + e.toString());
     }
@@ -1888,9 +1944,29 @@ var tSecNow = Number(time.seconds) || 0;
       var bin = getOrCreateMediaLabBinForPath(filePath, "Titles");
       var item = importAndFindItem(bin, filePath);
       if (!item) return fail("Imported file not found in MediaLab AI Studio bin.");
-      found.remove(false, false);
+      var track = seq.videoTracks[ti];
+      if (track.isLocked && track.isLocked()) return fail("تراك العنوان مقفول.");
+      if (!hasRoom(track,startSec,mediaLength(item),found)) return fail("العنوان الجديد يتداخل مع كليب آخر.");
+      var oldEnd = Number(found.end.seconds);
+      var original = found.projectItem;
       var t = new Time(); t.seconds = startSec;
-      seq.videoTracks[ti].overwriteClip(item, t);
+      if (track.overwriteClip(item, t) === false) return fail("Premiere rejected the replacement.");
+      // A shorter overwrite can leave the old title tail. Remove only that exact remainder.
+      var replacedEnd = -1;
+      for (var rr=0; rr<track.clips.numItems; rr++) {
+        var ins = track.clips[rr];
+        if (ins.projectItem && ins.projectItem.nodeId === item.nodeId && Math.abs(Number(ins.start.seconds)-startSec)<0.002) {
+          replacedEnd = Number(ins.end.seconds); break;
+        }
+      }
+      if (original && original.nodeId && replacedEnd > startSec && replacedEnd < oldEnd - 0.001) {
+        for (var r=0; r<track.clips.numItems; r++) {
+          var rem = track.clips[r];
+          if (rem.projectItem && rem.projectItem.nodeId === original.nodeId && Math.abs(Number(rem.start.seconds)-replacedEnd)<0.002 && Math.abs(Number(rem.end.seconds)-oldEnd)<0.002) {
+            rem.remove(false,false); break;
+          }
+        }
+      }
       return ok({ replaced: true, trackIndex: ti, timeSec: startSec });
     } catch (e) {
       return fail("replaceSelectedWithFile error: " + e.toString());
@@ -2155,26 +2231,27 @@ var tSecNow = Number(time.seconds) || 0;
       if (!pItem) return fail("Clip has no projectItem to move across tracks.");
       var clipName = String(clip.name || "");
 
-      // Preserve subclip in/out points
-      var prevIn = null, prevOut = null;
-      try { prevIn = pItem.getInPoint(); prevOut = pItem.getOutPoint(); } catch (ep) {}
+      var dstTrack = tracks[tti];
+      if ((dstTrack.isLocked && dstTrack.isLocked()) || (srcTrack.isLocked && srcTrack.isLocked())) return fail("Track is locked.");
+      if (!hasRoom(dstTrack,targetStart,curEnd-curStart)) return fail("Destination overlaps another clip.");
+      var prevIn = pItem.getInPoint(), prevOut = pItem.getOutPoint();
       try {
         var tIn = new Time(); tIn.seconds = curIn;
         var tOut = new Time(); tOut.seconds = curOut;
         pItem.setInPoint(tIn.ticks, 4);
         pItem.setOutPoint(tOut.ticks, 4);
-      } catch (es) {}
-
-      var dstTrack = tracks[tti];
-      var placeT = new Time(); placeT.seconds = targetStart;
-      dstTrack.overwriteClip(pItem, placeT);
-
-      // Restore project item in/out points
-      try {
+        var placeT = new Time(); placeT.seconds = targetStart;
+        if (dstTrack.overwriteClip(pItem, placeT) === false) return fail("Move failed.");
+      } finally {
         if (prevIn) pItem.setInPoint(prevIn.ticks, 4);
         if (prevOut) pItem.setOutPoint(prevOut.ticks, 4);
-      } catch (er) {}
-
+      }
+      var confirmed = false;
+      for (var dc=0; dc<dstTrack.clips.numItems; dc++) {
+        var added = dstTrack.clips[dc];
+        if (added.projectItem && added.projectItem.nodeId === pItem.nodeId && Math.abs(Number(added.start.seconds)-targetStart)<0.05) { confirmed=true; break; }
+      }
+      if (!confirmed) return fail("Move not confirmed. Original clip retained.");
       // Remove original clip without ripple
       clip.remove(false, false);
 
@@ -2506,6 +2583,8 @@ var tSecNow = Number(time.seconds) || 0;
     getProjectInfo: getProjectInfo,
     getFirstMediaPathForSilence: getFirstMediaPathForSilence,
     importAndInsertMedia: importAndInsertMedia,
+    checkOverlayPlan: checkOverlayPlan,
+    placeOverlays: placeOverlays,
     insertMediaAtTime: insertMediaAtTime,
     insertMogrt: insertMogrt,
     addSmartZoom: addSmartZoom,

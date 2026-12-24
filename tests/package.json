@@ -1,0 +1,15 @@
+{
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@napi-rs/canvas": "^0.1.80",
+    "@sparticuz/chromium": "^133.0.0",
+    "eslint": "^8.57.1",
+    "globals": "^13.24.0",
+    "jsdom": "^24.1.3",
+    "zod": "^3.25.76",
+    "playwright": "^1.51.0"
+  },
+  "scripts": {
+    "test": "node static.cjs && node timing.cjs && node desktop.cjs && node mcp.cjs && node browser.cjs && node gallery.cjs && node panel.cjs"
+  }
+}

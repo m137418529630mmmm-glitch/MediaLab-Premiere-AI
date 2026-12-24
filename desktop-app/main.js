@@ -23,7 +23,7 @@ function getPrivateRuntimeDir() {
 
 function runCmd(cmd, args) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { windowsHide: true }, (err, stdout, stderr) => {
+    execFile(cmd, args, { windowsHide: true, timeout: 90000 }, (err, stdout, stderr) => {
       resolve({ ok: !err, stdout: String(stdout || ""), stderr: String(stderr || ""), error: err ? err.message : "" });
     });
   });
@@ -44,18 +44,41 @@ async function resolveSmartTools() {
   const privNode = path.join(privateRt, "node", "node.exe");
   const privCf = path.join(privateRt, "cloudflared", "cloudflared.exe");
 
-  const sysFfmpeg = await findInSystemPath("ffmpeg.exe");
+  async function validEncoder(file) {
+    if (!file || !fs.existsSync(file)) return false;
+    const probe = await runCmd(file,["-hide_banner","-encoders"]);
+    if (!probe.ok||!probe.stdout.includes("prores_ks")||!probe.stdout.includes("libx264"))return false;
+    const filters=await runCmd(file,["-hide_banner","-filters"]);
+    return filters.ok&&/\sloop\s/.test(filters.stdout)&&filters.stdout.includes("silencedetect");
+  }
+  const candidate = await findInSystemPath("ffmpeg.exe");
+  const sysFfmpeg = await validEncoder(candidate) ? candidate : "";
+  const privateReady = !sysFfmpeg && await validEncoder(privFfmpeg);
   const sysNode = await findInSystemPath("node.exe");
   const sysCf = await findInSystemPath("cloudflared.exe");
 
-  const ffmpeg = sysFfmpeg || (fs.existsSync(privFfmpeg) ? privFfmpeg : "");
-  const ffmpegSource = sysFfmpeg ? "system" : (fs.existsSync(privFfmpeg) ? "private" : "missing");
+  let ffmpeg = sysFfmpeg || (privateReady ? privFfmpeg : "");
+  if (!ffmpeg) {
+    try {
+      const saved = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA,"MediaLab-Premiere-AI","runtime-paths.json"),"utf8").replace(/^\uFEFF/,""));
+      if (path.isAbsolute(saved.ffmpeg) && path.basename(saved.ffmpeg).toLowerCase()==="ffmpeg.exe" && await validEncoder(saved.ffmpeg)) ffmpeg = saved.ffmpeg;
+    } catch (_) {}
+  }
+  const ffmpegSource = privateReady ? "private" : ffmpeg ? "system" : "missing";
 
-  const node = sysNode || (fs.existsSync(privNode) ? privNode : "");
-  const nodeSource = sysNode ? "system" : (fs.existsSync(privNode) ? "private" : "missing");
-
-  const cloudflared = sysCf || (fs.existsSync(privCf) ? privCf : "");
-  const cloudflaredSource = sysCf ? "system" : (fs.existsSync(privCf) ? "private" : "missing");
+  async function versioned(paths,re){
+    for(const file of paths)if(file&&fs.existsSync(file)){
+      const probe=await runCmd(file,["--version"]);
+      if(probe.ok&&re.test(probe.stdout.trim()))return file;
+    }
+    return "";
+  }
+  const [node,cloudflared]=await Promise.all([
+    versioned([sysNode,privNode],/^v(?:18|19|[2-9]\d)\./),
+    versioned([sysCf,privCf],/^cloudflared version/i)
+  ]);
+  const nodeSource=!node?"missing":node===sysNode?"system":"private";
+  const cloudflaredSource=!cloudflared?"missing":cloudflared===sysCf?"system":"private";
 
   const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
   const extensionSrc = path.join(root, "extension");
@@ -64,6 +87,12 @@ async function resolveSmartTools() {
   const mcpDir = path.join(root, "mcp-server");
   const serverMjs = path.join(mcpDir, "server.mjs");
   const configOutDir = path.join(app.getPath("documents"), "MediaLab-AI-Studio");
+  const loadable=async name=>{
+    if(!node)return false;
+    const check=await runCmd(node,["-e","process.chdir("+JSON.stringify(mcpDir)+");const {createRequire}=require('module');const r=createRequire(process.cwd()+'/probe.cjs');import(require('url').pathToFileURL(r.resolve('"+name+"')).href).catch(()=>process.exitCode=1)"]);
+    return check.ok;
+  };
+  const [mcpSdkReady,whisperReady]=await Promise.all([loadable("@modelcontextprotocol/sdk/server/mcp.js"),loadable("@xenova/transformers")]);
 
   try {
     fs.mkdirSync(bridgeDataDir, { recursive: true });
@@ -81,8 +110,7 @@ async function resolveSmartTools() {
     node: node || "node", nodeSource,
     cloudflared: cloudflared || "cloudflared", cloudflaredSource,
     extensionSrc, extensionDest, mcpDir, serverMjs,
-    mcpSdkReady: fs.existsSync(path.join(mcpDir, "node_modules", "@modelcontextprotocol", "sdk")),
-    whisperReady: fs.existsSync(path.join(mcpDir, "node_modules", "@xenova", "transformers")),
+    mcpSdkReady,whisperReady,
     configOutDir,
   };
 }
@@ -111,6 +139,46 @@ function copyDirRecursive(src, dest) {
     if (entry.isDirectory()) copyDirRecursive(srcPath, destPath);
     else fs.copyFileSync(srcPath, destPath);
   }
+}
+
+function panelVersion(directory,strict=false){
+  try{
+    const xml=fs.readFileSync(path.join(directory,"CSXS","manifest.xml"),"utf8");
+    if(!xml.includes('ExtensionBundleId="com.medialab.premiere.ai"'))return "";
+    const v=(xml.match(/<Extension\s+Id="com\.medialab\.premiere\.ai\.panel"\s+Version="(\d+\.\d+\.\d+)"/)||[])[1];
+    if(!v)return "";
+    if(strict&&!xml.includes('ExtensionBundleVersion="'+v+'"'))return "";
+    if(!strict&&v==="1.0.0"){
+      const html=fs.readFileSync(path.join(directory,"client","index.html"),"utf8");
+      return (html.match(/v(1\.0\.\d+)\b/)||[])[1]||v;
+    }
+    return v;
+  }catch(_){return "";}
+}
+function newer(a,b){return a.localeCompare(b,"en",{numeric:true})>0;}
+function deployPanel(p,source,expected=app.getVersion()) {
+  const stage = fs.mkdtempSync(path.join(p.bridgeDataDir,"stage-"));
+  const backup = path.join(p.bridgeDataDir,"backup-" + Date.now());
+  try {
+    copyDirRecursive(source,stage);
+    for (const rel of ["client/classic.js", "client/editorial.js", "client/language.js", "client/workspace.js", "client/workspace.css", "client/api-config.js", "client/lib/CSInterface.js", "client/styles.css","client/app.js","client/timing.js","client/graphics-engine.js","client/transitions-engine.js","client/fonts/type.css","client/index.html","CSXS/manifest.xml","host/premiere.jsx"]) {
+      if (!fs.existsSync(path.join(stage,rel))) throw new Error("Incomplete package: "+rel);
+    }
+    if(panelVersion(stage,true)!==expected)throw Error("Wrong package ID or version");
+    if(newer(panelVersion(p.extensionDest),expected))throw Error("A newer panel is already installed");
+    for(const match of fs.readFileSync(path.join(stage,"client/fonts/type.css"),"utf8").matchAll(/url\("([\w.-]+\.woff2)"\)/g)){
+      if(!fs.existsSync(path.join(stage,"client/fonts",match[1])))throw Error("Incomplete font set");
+    }
+    fs.writeFileSync(path.join(stage,"mcp-path.txt"),p.serverMjs,"utf8");
+    if(app.isPackaged)fs.writeFileSync(path.join(stage,"app-exe-path.txt"),process.execPath,"utf8");
+    const oldConfig = path.join(p.extensionDest,"client","api-config.js");
+    const config = path.join(stage,"client","api-config.js");
+    if (fs.existsSync(oldConfig) && !/:\s*"[^"]+"/.test(fs.readFileSync(config,"utf8"))) fs.copyFileSync(oldConfig,config);
+    fs.mkdirSync(path.dirname(p.extensionDest),{recursive:true});
+    if (fs.existsSync(p.extensionDest)) fs.renameSync(p.extensionDest,backup);
+    try { fs.renameSync(stage,p.extensionDest); }
+    catch (e) { if (fs.existsSync(backup)) fs.renameSync(backup,p.extensionDest); throw e; }
+  } finally { fs.rmSync(stage,{recursive:true,force:true}); }
 }
 
 function sendUpdateStatus(payload) {
@@ -218,12 +286,13 @@ app.on("window-all-closed", () => {
 
 ipcMain.handle("get-status", async () => {
   const p = await resolveSmartTools();
-  const extInstalled = fs.existsSync(path.join(p.extensionDest, "CSXS", "manifest.xml"));
+  const installedVersion=panelVersion(p.extensionDest);
+  const extInstalled=Boolean(installedVersion);
   const cepDebug = await checkCepDebugMode();
   return {
     appVersion: app.getVersion(),
     isPackaged: app.isPackaged,
-    extInstalled,
+    extInstalled, installedVersion,
     cepDebug,
     ffmpegSource: p.ffmpegSource,
     nodeSource: p.nodeSource,
@@ -244,81 +313,16 @@ ipcMain.handle("download-missing-tools", async () => {
   if (p.nodeSource === "missing") missing.push("node");
   if (p.cloudflaredSource === "missing") missing.push("cloudflared");
 
-  if (missing.length === 0) {
-    return { ok: true, message: "كل الأدوات موجودة بالفعل على جهازك — لا حاجة لتحميل أي شيء!" };
-  }
-
-  const sendProg = (msg) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("runtime-progress", msg);
-  };
-
-  const rt = p.privateRt;
-  fs.mkdirSync(rt, { recursive: true });
-
-  const psScript = `
-$ErrorActionPreference = "Stop"
-$ProgressPreference = "SilentlyContinue"
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$rt = "${rt.replace(/\\/g, "\\\\")}"
-$tmp = Join-Path $rt "_tmp"
-New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-
-${missing.includes("ffmpeg") ? `
-Write-Output "جاري تحميل FFmpeg..."
-$ffZip = Join-Path $tmp "ffmpeg.zip"
-$ffExt = Join-Path $tmp "ffmpeg_ext"
-Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffZip -UseBasicParsing
-if (Test-Path $ffExt) { Remove-Item -Recurse -Force $ffExt }
-New-Item -ItemType Directory -Force -Path $ffExt | Out-Null
-try { tar.exe -xf $ffZip -C $ffExt } catch { Expand-Archive -Path $ffZip -DestinationPath $ffExt -Force }
-$binDir = (Get-ChildItem -Path $ffExt -Directory | Select-Object -First 1).FullName
-New-Item -ItemType Directory -Force -Path (Join-Path $rt "ffmpeg") | Out-Null
-Copy-Item (Join-Path $binDir "bin\\ffmpeg.exe") (Join-Path $rt "ffmpeg\\ffmpeg.exe") -Force
-Copy-Item (Join-Path $binDir "bin\\ffprobe.exe") (Join-Path $rt "ffmpeg\\ffprobe.exe") -Force
-Write-Output "✅ تم تثبيت FFmpeg."
-` : ""}
-
-${missing.includes("node") ? `
-Write-Output "جاري تحميل Node.js LTS..."
-$nZip = Join-Path $tmp "node.zip"
-$nExt = Join-Path $tmp "node_ext"
-Invoke-WebRequest -Uri "https://nodejs.org/dist/v20.18.1/node-v20.18.1-win-x64.zip" -OutFile $nZip -UseBasicParsing
-if (Test-Path $nExt) { Remove-Item -Recurse -Force $nExt }
-New-Item -ItemType Directory -Force -Path $nExt | Out-Null
-try { tar.exe -xf $nZip -C $nExt } catch { Expand-Archive -Path $nZip -DestinationPath $nExt -Force }
-$nDir = (Get-ChildItem -Path $nExt -Directory | Select-Object -First 1).FullName
-New-Item -ItemType Directory -Force -Path (Join-Path $rt "node") | Out-Null
-Copy-Item (Join-Path $nDir "node.exe") (Join-Path $rt "node\\node.exe") -Force
-Copy-Item (Join-Path $nDir "npm.cmd") (Join-Path $rt "node\\npm.cmd") -Force
-Copy-Item (Join-Path $nDir "node_modules") (Join-Path $rt "node\\node_modules") -Recurse -Force
-Write-Output "✅ تم تثبيت Node.js."
-` : ""}
-
-${missing.includes("cloudflared") ? `
-Write-Output "جاري تحميل Cloudflared..."
-New-Item -ItemType Directory -Force -Path (Join-Path $rt "cloudflared") | Out-Null
-Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile (Join-Path $rt "cloudflared\\cloudflared.exe") -UseBasicParsing
-Write-Output "✅ تم تثبيت Cloudflared."
-` : ""}
-
-Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
-Write-Output "✅ اكتمل تثبيت الأدوات الناقصة بنجاح!"
-`;
-
-  const scriptFile = path.join(rt, "_install_missing.ps1");
-  fs.writeFileSync(scriptFile, psScript, "utf8");
-
-  return await new Promise((resolve) => {
-    const proc = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptFile], { windowsHide: true });
-    let errText = "";
-    proc.stdout.on("data", (d) => d.toString("utf8").split(/\r?\n/).forEach((l) => { if (l.trim()) sendProg(l.trim()); }));
-    proc.stderr.on("data", (d) => { errText += d.toString("utf8"); });
-    proc.on("close", (code) => {
-      try { fs.unlinkSync(scriptFile); } catch (_) {}
-      if (code === 0) { resolveSmartTools().finally(() => resolve({ ok: true, installed: missing })); }
-      else resolve({ ok: false, error: errText || `PowerShell exited with code ${code}` });
-    });
+  if(!p.whisperReady||!p.mcpSdkReady)missing.push("packages");
+  if(!missing.length)return {ok:true,message:"كل الأدوات جاهزة."};
+  if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send("runtime-progress","جارٍ تنزيل الأدوات والتحقق منها...");
+  const done=await new Promise(resolve=>{
+    execFile("powershell.exe",["-NoProfile","-ExecutionPolicy","Bypass","-File",path.join(p.root,"scripts","download-runtimes.ps1")],{windowsHide:true,timeout:1200000,maxBuffer:8388608},(e,out,err)=>resolve({ok:!e,error:err||e?.message}));
   });
+  if(!done.ok)return done;
+  const state=await resolveSmartTools();
+  const failed=missing.filter(k=>k==="packages"?!state.whisperReady||!state.mcpSdkReady:state[k+"Source"]==="missing");
+  return failed.length?{ok:false,error:"فشل التحقق من "+failed.join(", ")}:{ok:true,installed:missing};
 });
 
 ipcMain.handle("install-extension", async () => {
@@ -327,10 +331,8 @@ ipcMain.handle("install-extension", async () => {
     if (!fs.existsSync(p.extensionSrc)) return { ok: false, error: "مجلد الإضافة extension غير موجود." };
     await enableCepDebugMode();
 
-    if (fs.existsSync(p.extensionDest)) fs.rmSync(p.extensionDest, { recursive: true, force: true });
-    copyDirRecursive(p.extensionSrc, p.extensionDest);
-    fs.writeFileSync(path.join(p.extensionDest, "mcp-path.txt"), p.serverMjs, "utf8");
-    if (app.isPackaged) fs.writeFileSync(path.join(p.extensionDest, "app-exe-path.txt"), process.execPath, "utf8");
+    deployPanel(p,p.extensionSrc);
+
 
     fs.mkdirSync(p.configOutDir, { recursive: true });
     const cfg = { mcpServers: { "medialab-premiere": { command: p.node, args: [p.serverMjs, "--stdio"] } } };
@@ -380,30 +382,37 @@ ipcMain.handle("quick-update-extension", async () => {
     });
     if (!resp.ok) return { ok: false, error: "تعذر الاتصال بـ GitHub Releases." };
     const rel = await resp.json();
+    const latest = String(rel.tag_name || "").replace(/^v/i,"");
+    if (!/^\d+\.\d+\.\d+$/.test(latest) || !newer(latest,panelVersion(p.extensionDest)||"0.0.0") || newer(app.getVersion(),latest))
+      return {ok:false,error:"لا يوجد تحديث أحدث متوافق مع الإصدار الحالي."};
     const asset = (rel.assets || []).find((a) => a.name === "extension-patch.zip");
     if (!asset || !asset.browser_download_url) {
       return { ok: false, error: "ملف تحديث الإضافة extension-patch.zip غير موجود في آخر إصدار على GitHub." };
     }
 
+    if(!asset.browser_download_url.startsWith("https://github.com/"+GITHUB_REPO+"/releases/download/")||!/^sha256:[a-f0-9]{64}$/i.test(asset.digest||""))return {ok:false,error:"تعذّر توثيق ملف التحديث."};
     const tmpZip = path.join(os.tmpdir(), `medialab_ext_patch_${Date.now()}.zip`);
     const dlResp = await fetch(asset.browser_download_url, { headers: { "User-Agent": "MediaLab-AI-Studio" } });
     if (!dlResp.ok) return { ok: false, error: "فشل تحميل ملف تحديث الإضافة." };
     const arrBuf = await dlResp.arrayBuffer();
+    if("sha256:"+crypto.createHash("sha256").update(Buffer.from(arrBuf)).digest("hex")!==asset.digest.toLowerCase())return {ok:false,error:"ملف التحديث غير مطابق."};
     fs.writeFileSync(tmpZip, Buffer.from(arrBuf));
     const sizeKb = Math.round(arrBuf.byteLength / 1024);
 
-    fs.mkdirSync(p.extensionDest, { recursive: true });
-    const extRes = await runCmd("powershell.exe", [
-      "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-      `Expand-Archive -Path '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${p.extensionDest.replace(/'/g, "''")}' -Force`,
-    ]);
-    try { fs.unlinkSync(tmpZip); } catch (_) {}
-
-    if (!extRes.ok) return { ok: false, error: extRes.stderr || extRes.error };
-
+    const unpack = fs.mkdtempSync(path.join(os.tmpdir(),"ml-patch-"));
+    try {
+      const extRes = await runCmd("powershell.exe", [
+        "-NoProfile","-ExecutionPolicy","Bypass","-Command",
+        `$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${unpack.replace(/'/g, "''")}' -Force`
+      ]);
+      if (!extRes.ok) return {ok:false,error:extRes.stderr || extRes.error};
+      deployPanel(p,unpack,latest);
+    } finally {
+      fs.rmSync(unpack,{recursive:true,force:true});
+      fs.rmSync(tmpZip,{force:true});
+    }
     // Restore path pointers cleanly
-    fs.writeFileSync(path.join(p.extensionDest, "mcp-path.txt"), p.serverMjs, "utf8");
-    if (app.isPackaged) fs.writeFileSync(path.join(p.extensionDest, "app-exe-path.txt"), process.execPath, "utf8");
+
 
     return {
       ok: true,
@@ -476,7 +485,26 @@ ipcMain.handle("tunnel-start", async () => {
   mcpProc.stderr.on("data", (d) => sendLog(d.toString("utf8").trim()));
   mcpProc.on("error", (e) => sendLog(`[ERROR] Node.js: ${e.message}`));
 
-  await new Promise((r) => setTimeout(r, 1200));
+  const child = mcpProc;
+  let ready = false;
+  child.once("close", () => {
+    if (mcpProc === child) {
+      stopTunnelProcesses();
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("tunnel-stopped");
+    }
+  });
+  for (let i=0;i<30 && mcpProc===child;i++) {
+    await new Promise(r=>setTimeout(r,250));
+    try {
+      const health = await fetch("http://127.0.0.1:47891/health",{signal:AbortSignal.timeout(1200)});
+      if ((await health.json()).service === "MediaLab Premiere MCP") { ready=true; break; }
+    } catch (_) {}
+  }
+  if (!ready || mcpProc!==child) {
+    if (mcpProc===child) stopTunnelProcesses();
+    sendLog("[ERROR] تعذر بدء خادم MCP المحلي.");
+    return {ok:false};
+  }
 
   sendLog(`[INFO] جاري إنشاء رابط Cloudflare Tunnel الآمن...`);
   tunnelProc = spawn(p.cloudflared, ["tunnel", "--url", "http://127.0.0.1:47891"], { windowsHide: true });
@@ -493,7 +521,10 @@ ipcMain.handle("tunnel-start", async () => {
   tunnelProc.stdout.on("data", handleCfOutput);
   tunnelProc.stderr.on("data", handleCfOutput);
   tunnelProc.on("error", (e) => sendLog(`[ERROR] Cloudflared: ${e.message}`));
+  const tunnel = tunnelProc;
   tunnelProc.on("close", () => {
+    if (tunnel !== tunnelProc) return;
+    stopTunnelProcesses();
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("tunnel-stopped");
   });
 
