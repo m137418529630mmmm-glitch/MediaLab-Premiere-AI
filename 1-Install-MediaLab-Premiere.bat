@@ -1,6 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
-title MediaLab AI Studio 1.0.5
+title MediaLab AI Studio 1.0.7
 echo Close Premiere before updating. Keep this folder for Whisper and MCP.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\repair-ffmpeg.ps1"
 if errorlevel 1 goto fail
@@ -12,7 +12,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\install-pa
 if errorlevel 1 goto fail
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\check-tools.ps1" -Install
 if errorlevel 1 goto partial
-echo [OK] MediaLab 1.0.5 installed and verified. Restart Premiere Pro.
+echo [OK] MediaLab 1.0.7 installed and verified. Restart Premiere Pro.
 pause
 exit /b 0
 :partial

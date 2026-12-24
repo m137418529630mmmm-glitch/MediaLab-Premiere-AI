@@ -602,7 +602,7 @@
       const target = new URL(url);
       if (!/^https?:$/.test(target.protocol)) return reject(new Error("Invalid download link"));
       const mod = target.protocol === "https:" ? https : http;
-      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.5"}},res => {
+      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.7"}},res => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
           try { resolve(downloadFile(new URL(res.headers.location,target.href).href,destPath,hops+1)); }
@@ -1818,7 +1818,7 @@
   let encoderTail = Promise.resolve();
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.5-edit-6",...parts])).digest("hex").slice(0,24);
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.7-edit-1",...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2150,7 +2150,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.6";
+        const CUR_VER = "1.0.7";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
