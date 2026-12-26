@@ -639,7 +639,7 @@
       const target = new URL(url);
       if (!/^https?:$/.test(target.protocol)) return reject(new Error("Invalid download link"));
       const mod = target.protocol === "https:" ? https : http;
-      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.21"}},res => {
+      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.22"}},res => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
           try { resolve(downloadFile(new URL(res.headers.location,target.href).href,destPath,hops+1)); }
@@ -1992,7 +1992,7 @@
   };
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.21-hold10-fast",...parts])).digest("hex").slice(0,24);
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.22-hold10-fast",...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2340,7 +2340,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.21";
+        const CUR_VER = "1.0.22";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -2763,7 +2763,7 @@
     document.getElementById("btnAutoZoomImages").onclick = async () => {
       const zoom = Number(document.getElementById("numImgZoom").value || 116);
       const drift = Number(document.getElementById("numImgDrift").value || 3);
-      const track = Number(document.getElementById("numImgTrack").value);
+      const _rawTr = Number(document.getElementById("numImgTrack").value); const track = isNaN(_rawTr) ? -1 : _rawTr;
       const randomEl = document.getElementById("chkImgZoomRandom");
       const randomMode = randomEl ? randomEl.checked : true;
       const r = await executeBridgeAction("auto_zoom_images", { zoomPct: zoom, driftPct: drift, trackIndex: track, randomMode }, true);
@@ -2771,7 +2771,7 @@
     };
     const btnRmAutoZoom = document.getElementById("btnRemoveAllAutoZoom");
     if (btnRmAutoZoom) btnRmAutoZoom.onclick = async () => {
-      const track = Number(document.getElementById("numImgTrack").value);
+      const _rawTr = Number(document.getElementById("numImgTrack").value); const track = isNaN(_rawTr) ? -1 : _rawTr;
       const r = await executeBridgeAction("remove_all_auto_zoom", { trackIndex: track }, true);
       toast(r.ok ? `✅ تم إزالة الزوم من ${r.data.cleared} كليب/صورة` : r.error, !r.ok);
     };
@@ -3263,6 +3263,50 @@
     return Array.from(pills).map((p) => p.dataset.cat).filter(Boolean);
   }
 
+  function parseJsonArraySafeV22(rawText) {
+    const cleaned = String(rawText || "").replace(/```(?:json)?/gi, "").trim();
+    if (!cleaned) return [];
+    try {
+      const p = JSON.parse(cleaned);
+      return Array.isArray(p) ? p : (p && Array.isArray(p.items) ? p.items : []);
+    } catch (_) {}
+    const start = cleaned.indexOf("[");
+    const end = cleaned.lastIndexOf("]");
+    if (start !== -1 && end > start) {
+      try {
+        const p2 = JSON.parse(cleaned.slice(start, end + 1));
+        if (Array.isArray(p2)) return p2;
+      } catch (_) {}
+    }
+    // Truncated JSON recovery: extract every complete {...} object safely
+    const recovered = [];
+    let depth = 0, inStr = false, esc = false, objStart = -1;
+    for (let i = 0; i < cleaned.length; i++) {
+      const ch = cleaned[i];
+      if (inStr) {
+        if (esc) { esc = false; continue; }
+        if (ch === "\\") { esc = true; continue; }
+        if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') { inStr = true; continue; }
+      if (ch === "{") {
+        if (depth === 0) objStart = i;
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0 && objStart !== -1) {
+          try {
+            const obj = JSON.parse(cleaned.slice(objStart, i + 1));
+            if (obj && typeof obj === "object") recovered.push(obj);
+          } catch (_) {}
+          objStart = -1;
+        }
+      }
+    }
+    return recovered;
+  }
+
   async function extractHighlightsWithGeminiAI(cues){
     const source=currentTrack(cues),words=source.words,allowed=getSelectedHighlightCategoriesV47();
     const hasScript=!!gv("txtVoiceScript").trim();
@@ -3279,8 +3323,8 @@
         const lines=MLTiming.cues(MLTiming.group(batch,12,false)).map(c=>c.start+" "+c.text).join("\n");
         const headRule=allowed.includes("section_heading")?(hasScript?" Include section_heading only for major chapter/stage transitions actually spoken.":" Include section_heading for major spoken stage/topic transitions (e.g. first stage, next step, final scene)."):"";
         const prompt="You are a senior video editor selecting ONLY high-impact on-screen callouts. Extract 6 to 14 selective, genuinely valuable VERBATIM spans of 1-5 words in the exact original spoken language — NEVER generic filler, NEVER incomplete fragments, NEVER repeated concepts, NEVER trailing punctuation (no periods/commas). Only use categories: "+allowed.join(",")+"."+headRule+' Output ONLY a valid JSON array: [{"type":"numbers","text":"...","start":1.2}]. Leading numbers on each line are timestamps in seconds; never put timestamps inside text.\n'+lines;
-        const result=await callGeminiWithFailover(prompt,getSettings().keyGemini,null,{temperature:0.1,thinkingConfig:{thinkingBudget:0}});
-        const proposals=JSON.parse(result.text.replace(/```(?:json)?/gi,"").trim());
+        const result=await callGeminiWithFailover(prompt,getSettings().keyGemini,null,{temperature:0.1,maxOutputTokens:4096,responseMimeType:"application/json",thinkingConfig:{thinkingBudget:0}});
+        const proposals=parseJsonArraySafeV22(result && result.text ? result.text : "");
         const localOut=[];
         if(Array.isArray(proposals)){
           for(const x of proposals){
@@ -3564,7 +3608,17 @@
       const scriptBox = document.getElementById("txtVoiceScript");
       const scriptText = scriptBox ? scriptBox.value.trim() : "";
       const original=gv("txtSrtContent");
-      if (!inp || !inp.files || !inp.files[0]) return toast("اختر ملف صوت أو فيديو أولاً", true);
+      let file = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+      if (!file) {
+        if (!hasNode) return toast(tr("اختر ملف صوت أو فيديو أولاً", "Select an audio/video file first"), true);
+        const tlRes = await evalPpro("MediaLabPPRO.getFirstMediaPathForSilence()");
+        const tlPath = tlRes && tlRes.ok && tlRes.data && tlRes.data.mediaPath ? String(tlRes.data.mediaPath).trim() : "";
+        if (!tlPath || !fs.existsSync(tlPath)) {
+          return toast(tr("ضع ملف الفويس على التايملاين (أو اختر ملفاً من الجهاز) ثم أعد المحاولة", "Place your voiceover on the Premiere timeline (or choose a file) first"), true);
+        }
+        file = { path: tlPath, name: path.basename(tlPath) };
+        toast(tr("🎙️ تم سحب صوت التايملاين تلقائياً: ", "🎙️ Using timeline voiceover: ") + file.name);
+      }
       const stBadge = document.getElementById("voiceSrtStatus");
       try {
         btnVoice.disabled = true;
@@ -3575,7 +3629,7 @@
           return toast(tr("للتفريغ المحلي بـ Whisper يُفضّل إضافة الإسكريبت أولاً (أو استخدم Groq بدون إسكريبت).", "For local Whisper, add the script first (or switch to Groq without a script)."), true);
         }
         const transcribe=groq?transcribeVoiceWithGroqV34:transcribeVoiceWithWhisperTiny;
-        const file=inp.files[0],language=gv("selVoiceLang");
+        const language=gv("selVoiceLang");
         const stat=hasNode&&file.path&&fs.existsSync(file.path)?fs.statSync(file.path):file;
         const stamp=JSON.stringify([stat.mtimeMs||stat.lastModified,stat.size,vEngine,language]);
         const setVoiceProg = (pct, label, doneOk) => {

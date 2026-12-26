@@ -1742,22 +1742,34 @@ if (isAudioOnly) {
       var useRandom = (randomMode !== false);
       var idx = 0, done = 0, skipped = 0;
 
-      var hasAnyStill = false;
+      var hasAnyStill = false, hasAnySelected = false;
       for (var v0 = 0; v0 < seq.videoTracks.numTracks; v0++) {
         if (trackIdx >= 0 && v0 !== trackIdx) continue;
         var vt0 = seq.videoTracks[v0];
+        if (vt0.isLocked && vt0.isLocked()) continue;
         for (var c0 = 0; c0 < vt0.clips.numItems; c0++) {
-          if (isStillClip(vt0.clips[c0])) { hasAnyStill = true; break; }
+          var cl0 = vt0.clips[c0];
+          if (isStillClip(cl0)) hasAnyStill = true;
+          if (cl0.isSelected && cl0.isSelected()) hasAnySelected = true;
         }
-        if (hasAnyStill) break;
       }
 
       for (var v = 0; v < seq.videoTracks.numTracks; v++) {
         if (trackIdx >= 0 && v !== trackIdx) continue;
         var vt = seq.videoTracks[v];
+        if (vt.isLocked && vt.isLocked()) continue;
         for (var c = 0; c < vt.clips.numItems; c++) {
           var clip = vt.clips[c];
-          if (hasAnyStill ? !isStillClip(clip) : !clip.isSelected()) continue;
+          var cNm = String(clip.name || "");
+          if (/^(ML_TR_|gfx_|hl_|lower-|title-)/i.test(cNm)) continue;
+          if (hasAnyStill) {
+            if (!isStillClip(clip)) continue;
+          } else if (hasAnySelected) {
+            if (!clip.isSelected()) continue;
+          } else if (trackIdx < 0 && v > 1) {
+            // In All-Tracks fallback with no stills & no selection, only zoom main footage tracks V1/V2
+            continue;
+          }
           var props = findMotionProps(clip, false);
           if (!props || !props.scale) { skipped++; continue; }
           var t0 = Number(clip.inPoint.seconds), t1 = Number(clip.outPoint.seconds);
@@ -2731,9 +2743,9 @@ if (isAudioOnly) {
           if (props.scale.isTimeVarying && props.scale.isTimeVarying()) props.scale.setTimeVarying(false);
           props.scale.setValue(nextVal, true);
           // Keep lower-third / caption clips locked in bottom-right corner instead of drifting UP/LEFT toward center when shrunk
-          if (props.position && cur !== nextVal) {
+          if (props.pos && cur !== nextVal) {
             try {
-              var posVal = props.position.getValue();
+              var posVal = props.pos.getValue();
               if (posVal && posVal.length >= 2) {
                 var clipObj = targets[i];
                 var cName = String(clipObj.name || "").toLowerCase();
@@ -2745,7 +2757,7 @@ if (isAudioOnly) {
                   var dyNorm = 0.32 * deltaRatio;
                   var newX = Math.max(0.05, Math.min(0.96, Number(posVal[0]) + dxNorm));
                   var newY = Math.max(0.05, Math.min(0.96, Number(posVal[1]) + dyNorm));
-                  props.position.setValue([newX, newY], true);
+                  props.pos.setValue([newX, newY], true);
                 }
               }
             } catch (_pErr) {}
