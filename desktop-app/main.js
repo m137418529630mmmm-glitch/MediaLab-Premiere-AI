@@ -504,11 +504,32 @@ ipcMain.handle("test-mcp-connection", async () => {
   return { ok: true, bridgeOk, mcpOk };
 });
 
+async function resolveActiveProjectMcpDir(p) {
+  try {
+    const tokenFile = path.join(p.bridgeDataDir, "bridge.token");
+    const token = fs.existsSync(tokenFile) ? fs.readFileSync(tokenFile, "utf8").trim() : "";
+    const resp = await fetch("http://127.0.0.1:47890/api/execute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-medialab-token": token },
+      body: JSON.stringify({ action: "get_timeline_info", params: {} }),
+      signal: AbortSignal.timeout(1500)
+    });
+    if (resp.ok) {
+      const json = await resp.json();
+      const projDir = json?.data?.projectDir || json?.projectDir || "";
+      if (projDir && fs.existsSync(projDir)) {
+        return ensureMcpFolders(path.join(String(projDir).trim(), "MediaLab AI Studio")).mcpRoot;
+      }
+    }
+  } catch (_) {}
+  return ensureMcpFolders(p.extensionDest).mcpRoot;
+}
+
 ipcMain.handle("open-folder", async (_evt, kind) => {
   const p = await resolveSmartTools();
   let target = p.extensionDest;
   if (kind === "config") { target = p.configOutDir; fs.mkdirSync(target, { recursive: true }); }
-  if (kind === "mcp") { target = ensureMcpFolders(p.extensionDest).mcpRoot; }
+  if (kind === "mcp") { target = await resolveActiveProjectMcpDir(p); }
   await shell.openPath(target);
   return { ok: true, target };
 });

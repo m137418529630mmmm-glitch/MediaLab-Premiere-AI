@@ -1501,8 +1501,18 @@
     var g = new G(targetCanvas, params, { t: t, D: tm.D, I: tm.I, O: tm.O });
     if (style.kind === "lower") g.u *= 1.25;
     var _uScale = Math.max(0.4, Math.min(1.5, (Number(params && params.scale) || 100) / 100));
-    if (_uScale !== 1) g.u *= _uScale;
-    style.fn(g, style.v);
+    if (_uScale !== 1) {
+      var _ax = targetCanvas.width * 0.5;
+      var _ay = style.kind === "lower" ? targetCanvas.height * 0.82 : targetCanvas.height * 0.5;
+      ctx.save();
+      ctx.translate(_ax, _ay);
+      ctx.scale(_uScale, _uScale);
+      ctx.translate(-_ax, -_ay);
+      style.fn(g, style.v);
+      ctx.restore();
+    } else {
+      style.fn(g, style.v);
+    }
 
     if (needsReposition && targetCanvas !== canvas) {
       var outCtx = canvas.getContext("2d");

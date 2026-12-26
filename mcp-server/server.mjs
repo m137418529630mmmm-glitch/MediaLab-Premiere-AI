@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import crypto from "node:crypto";
 import path from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 import { fileURLToPath } from "node:url";
@@ -44,10 +44,19 @@ async function callPremiere(action, params = {}) {
 
 
 
-function getMcpExchangeDirs() {
+async function resolveMcpExchangeDirs() {
+  let projectDir = "";
+  try {
+    const info = await callPremiere("get_timeline_info");
+    const pd = info?.data?.projectDir || info?.projectDir || "";
+    if (pd && fs.existsSync(pd)) projectDir = String(pd).trim();
+  } catch (_) {}
+
   const appData = process.env.APPDATA || os.homedir();
   const extDir = path.join(appData, "Adobe", "CEP", "extensions", "com.medialab.premiere.ai");
-  const root = fs.existsSync(extDir) ? path.join(extDir, "MCP") : path.join(getAppDataDir(), "MCP");
+  const root = projectDir
+    ? path.join(projectDir, "MediaLab AI Studio", "MCP")
+    : (fs.existsSync(extDir) ? path.join(extDir, "MCP") : path.join(getAppDataDir(), "MCP"));
   const inputDir = path.join(root, "input");
   const outputDir = path.join(root, "output");
   fs.mkdirSync(inputDir, { recursive: true });
@@ -56,13 +65,209 @@ function getMcpExchangeDirs() {
   if (!fs.existsSync(readme)) {
     try {
       fs.writeFileSync(readme, [
-        "MediaLab AI Studio — مجلد ملفات MCP (input / output)",
-        "1) input  ← ضع هنا الملفات التي تريد إرسالها إلى MCP (موسيقى من Gemini، فيديوهات مرجعية، صور/فيديوهات).",
-        "2) output ← تجد هنا كل الملفات التي يستخرجها MCP (ملف الصوت الخفيف MP3، مقاطع 9:16، مشاهد Remotion)."
+        "MediaLab AI Studio — Per-Project MCP Folder (input / output)",
+        "1) input  <- Place music tracks, reference videos, or media for MCP to import into this project.",
+        "2) output <- Exported audio (MP3), mastered crossfaded music mixes, 9:16 Reels, and Remotion clips."
       ].join("\r\n"), "utf8");
     } catch (_) {}
   }
-  return { root, inputDir, outputDir };
+  return { root, inputDir, outputDir, projectDir, scope: projectDir ? "project" : "fallback" };
+}
+
+async function analyzeVoiceEnvelopeDb(ffmpegBin, voicePath, windowSec = 0.5) {
+  return new Promise((resolve) => {
+    const sampleRate = 8000;
+    const samplesPerWin = Math.max(1, Math.round(sampleRate * windowSec));
+    const child = spawn(ffmpegBin, [
+      "-hide_banner", "-loglevel", "error",
+      "-i", voicePath,
+      "-vn", "-ac", "1", "-ar", String(sampleRate),
+      "-f", "s16le", "pipe:1"
+    ], { windowsHide: true });
+
+    const chunks = [];
+    let failed = false;
+    child.on("error", () => { failed = true; resolve(null); });
+    child.stdout.on("data", (d) => chunks.push(d));
+    child.on("close", (code) => {
+      if (failed || code !== 0 || !chunks.length) return resolve(null);
+      const buf = Buffer.concat(chunks);
+      const totalSamples = Math.floor(buf.length / 2);
+      if (totalSamples < sampleRate * 0.5) return resolve(null);
+
+      const envDb = [];
+      const speechSamplesDb = [];
+      for (let offset = 0; offset < totalSamples; offset += samplesPerWin) {
+        const end = Math.min(totalSamples, offset + samplesPerWin);
+        let sumSq = 0;
+        const count = end - offset;
+        for (let i = offset; i < end; i++) {
+          const s = buf.readInt16LE(i * 2) / 32768;
+          sumSq += s * s;
+        }
+        const rms = Math.sqrt(sumSq / Math.max(1, count));
+        const db = rms > 1e-6 ? 20 * Math.log10(rms) : -90;
+        envDb.push(db);
+        if (db > -44) speechSamplesDb.push(db);
+      }
+
+      speechSamplesDb.sort((a, b) => a - b);
+      const medianSpeechDb = speechSamplesDb.length
+        ? speechSamplesDb[Math.floor(speechSamplesDb.length * 0.5)]
+        : -20;
+
+      resolve({
+        windowSec,
+        durationSec: totalSamples / sampleRate,
+        medianSpeechDb,
+        envDb
+      });
+    });
+  });
+}
+
+function buildDynamicGainCurve(voiceEnv, baseDuckDb, totalDurationSec) {
+  const winSec = voiceEnv.windowSec || 0.5;
+  const numWins = Math.max(1, Math.ceil(totalDurationSec / winSec));
+  const med = voiceEnv.medianSpeechDb;
+  const rawDb = new Float32Array(numWins);
+
+  for (let i = 0; i < numWins; i++) {
+    const vDb = i < voiceEnv.envDb.length ? voiceEnv.envDb[i] : -90;
+    if (vDb < -44) {
+      // Check if sustained pause (>= 1.0s) so music gently swells in pauses without pumping on tiny breaths
+      const prevSilent = i > 0 ? voiceEnv.envDb[i - 1] < -44 : true;
+      const nextSilent = i + 1 < voiceEnv.envDb.length ? voiceEnv.envDb[i + 1] < -44 : true;
+      rawDb[i] = (prevSilent || nextSilent) ? Math.min(-10, baseDuckDb + 5.5) : baseDuckDb;
+    } else if (vDb < med - 2.5) {
+      // Narrator is speaking quieter here -> lower music proportionally so narrator stays clear!
+      const drop = med - vDb;
+      rawDb[i] = Math.max(-38, baseDuckDb - drop * 0.85);
+    } else {
+      // Normal or louder speech -> keep clean bed at baseDuckDb (slightly tighter if narrator is loud)
+      const boost = Math.max(0, vDb - med);
+      rawDb[i] = Math.max(-34, Math.min(baseDuckDb + 1.5, baseDuckDb + boost * 0.15));
+    }
+  }
+
+  // Smooth attack (fast duck down) & release (gentle swell up)
+  const smoothDb = new Float32Array(numWins);
+  smoothDb[0] = rawDb[0];
+  for (let i = 1; i < numWins; i++) {
+    const prev = smoothDb[i - 1];
+    const target = rawDb[i];
+    const alpha = target < prev ? 0.55 : 0.28;
+    smoothDb[i] = prev + (target - prev) * alpha;
+  }
+  const gains = new Float32Array(numWins);
+  for (let i = 0; i < numWins; i++) gains[i] = Math.pow(10, smoothDb[i] / 20);
+  return { winSec, gains };
+}
+
+async function applyEnvelopeToAudioFile(ffmpegBin, inputAudio, outputWav, curve) {
+  return new Promise((resolve, reject) => {
+    const sr = 48000;
+    const dec = spawn(ffmpegBin, [
+      "-hide_banner", "-loglevel", "error",
+      "-i", inputAudio,
+      "-ac", "2", "-ar", String(sr),
+      "-f", "s16le", "pipe:1"
+    ], { windowsHide: true });
+
+    const enc = spawn(ffmpegBin, [
+      "-y", "-hide_banner", "-loglevel", "error",
+      "-f", "s16le", "-ar", String(sr), "-ac", "2", "-i", "pipe:0",
+      "-c:a", "pcm_s16le", outputWav
+    ], { windowsHide: true });
+
+    let frameIdx = 0;
+    let leftover = Buffer.alloc(0);
+    let errMsg = "";
+    dec.stderr.on("data", (d) => { errMsg += d.toString(); });
+    enc.stderr.on("data", (d) => { errMsg += d.toString(); });
+    dec.on("error", reject);
+    enc.on("error", reject);
+
+    const winSec = curve.winSec;
+    const gains = curve.gains;
+    const maxIdx = gains.length - 1;
+
+    dec.stdout.on("data", (chunk) => {
+      const buf = leftover.length ? Buffer.concat([leftover, chunk]) : chunk;
+      const alignedLen = buf.length - (buf.length % 4);
+      leftover = alignedLen < buf.length ? buf.subarray(alignedLen) : Buffer.alloc(0);
+      if (!alignedLen) return;
+
+      const out = Buffer.allocUnsafe(alignedLen);
+      const frames = alignedLen / 4;
+      for (let f = 0; f < frames; f++) {
+        const t = (frameIdx++) / sr;
+        const pos = t / winSec;
+        const idx0 = Math.min(maxIdx, Math.floor(pos));
+        const idx1 = Math.min(maxIdx, idx0 + 1);
+        const frac = pos - Math.floor(pos);
+        const g = gains[idx0] + (gains[idx1] - gains[idx0]) * frac;
+
+        const off = f * 4;
+        let l = Math.round(buf.readInt16LE(off) * g);
+        let r = Math.round(buf.readInt16LE(off + 2) * g);
+        if (l > 32767) l = 32767; else if (l < -32768) l = -32768;
+        if (r > 32767) r = 32767; else if (r < -32768) r = -32768;
+        out.writeInt16LE(l, off);
+        out.writeInt16LE(r, off + 2);
+      }
+      if (!enc.stdin.write(out)) {
+        dec.stdout.pause();
+        enc.stdin.once("drain", () => dec.stdout.resume());
+      }
+    });
+
+    dec.stdout.on("end", () => {
+      try { enc.stdin.end(); } catch (_) {}
+    });
+
+    enc.on("close", (code) => {
+      if (code === 0 && fs.existsSync(outputWav)) resolve(outputWav);
+      else reject(new Error(errMsg || ("FFmpeg envelope render exited with code " + code)));
+    });
+  });
+}
+
+async function buildCrossfadedMusicBed(ffmpegBin, segments, totalDurationSec, crossfadeSec, outFile) {
+  // segments: [{ filePath, segDur }]
+  const xf = Math.max(0.5, Math.min(6, Number(crossfadeSec) || 3));
+  const args = ["-y", "-hide_banner", "-loglevel", "error"];
+  for (const seg of segments) {
+    args.push("-stream_loop", "-1", "-i", seg.filePath);
+  }
+
+  const filterParts = [];
+  for (let i = 0; i < segments.length; i++) {
+    const needDur = segments[i].segDur + (i < segments.length - 1 ? xf : 0.5);
+    filterParts.push(
+      `[${i}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,` +
+      `atrim=0:${needDur.toFixed(3)},asetpts=PTS-STARTPTS,` +
+      `dynaudnorm=f=200:g=15:p=0.9:m=6[s${i}]`
+    );
+  }
+
+  let curLabel = "s0";
+  for (let i = 1; i < segments.length; i++) {
+    const nextLabel = i === segments.length - 1 ? "mixed" : `m${i}`;
+    filterParts.push(`[${curLabel}][s${i}]acrossfade=d=${xf.toFixed(2)}:c1=tri:c2=tri[${nextLabel}]`);
+    curLabel = nextLabel;
+  }
+
+  const fadeOutDur = Math.min(3.5, Math.max(0.8, totalDurationSec * 0.08));
+  const fadeOutStart = Math.max(0, totalDurationSec - fadeOutDur);
+  filterParts.push(
+    `[${curLabel}]atrim=0:${totalDurationSec.toFixed(3)},asetpts=PTS-STARTPTS,` +
+    `afade=t=in:st=0:d=1.2,afade=t=out:st=${fadeOutStart.toFixed(3)}:d=${fadeOutDur.toFixed(3)}[out]`
+  );
+
+  args.push("-filter_complex", filterParts.join(";"), "-map", "[out]", "-c:a", "pcm_s16le", outFile);
+  await execFileAsync(ffmpegBin, args, { timeout: 240000, windowsHide: true });
+  return outFile;
 }
 
 function getAppDataDir() {
@@ -170,7 +375,7 @@ async function probeVideoDurationSec(ffmpegBin, filePath) {
 function createMediaLabMcpServer() {
   const server = new McpServer({
     name: "medialab-premiere-ai",
-    version: "1.0.19"
+    version: "1.0.20"
   });
 
   server.tool(
@@ -242,7 +447,7 @@ function createMediaLabMcpServer() {
 
   server.tool(
     "import_srt_captions",
-    "Save an SRT subtitle string and import it directly as a caption track in Premiere Pro.",
+    "Save a full SRT subtitle track in Premiere Pro. ONLY call this when the user explicitly requests full SRT subtitles — DO NOT call it when the user only asks for Highlight Captions (المميز) or Titles.",
     { srtContent: z.string().describe("Valid SRT subtitle content") },
     async ({ srtContent }) => {
       const res = await callPremiere("import_srt_captions", { srtContent });
@@ -394,7 +599,8 @@ function createMediaLabMcpServer() {
       scale: z.number().min(45).max(130).default(85).describe("Title/caption visual size percentage (45–130, default 85)")
     },
     async (args) => {
-      const res = await callPremiere("add_graphic", { ...args, kind: args.kind === "title" ? "title" : "lower" });
+      const cleanTxt = String(args.text || "").replace(/^[\s.,،؛:!؟…\-–—•"«»']+|[\s.,،؛:!؟…\-–—•"«»']+$/g, "").trim();
+      const res = await callPremiere("add_graphic", { ...args, text: cleanTxt || args.text, kind: args.kind === "title" ? "title" : "lower" });
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
@@ -831,7 +1037,7 @@ function createMediaLabMcpServer() {
       const safeName = String(sceneName || "MediaLabMotion").replace(/[^a-zA-Z0-9_-]/g, "_") || "MediaLabMotion";
       const wsDir = path.join(getAppDataDir(), "remotion-workspace");
       const srcDir = path.join(wsDir, "src");
-      const outDir = getMcpExchangeDirs().outputDir;
+      const outDir = (await resolveMcpExchangeDirs()).outputDir;
       fs.mkdirSync(srcDir, { recursive: true });
       fs.mkdirSync(outDir, { recursive: true });
 
@@ -1070,7 +1276,7 @@ registerRoot(RemotionRoot);
       }
       const duration = Math.max(1, endSec - startSec);
       const safeTitle = String(clipTitle || "ShortClip").replace(/[^a-zA-Z0-9_-]/g, "_") || "ShortClip";
-      const outDir = getMcpExchangeDirs().outputDir;
+      const outDir = (await resolveMcpExchangeDirs()).outputDir;
       fs.mkdirSync(outDir, { recursive: true });
       const outFile = path.join(outDir, `${safeTitle}_${Date.now()}.mp4`);
       const ffmpegBin = resolveFfmpegBin();
@@ -1168,7 +1374,7 @@ registerRoot(RemotionRoot);
         };
       }
 
-      const { outputDir } = getMcpExchangeDirs();
+      const { outputDir } = await resolveMcpExchangeDirs();
       const outMp3 = path.join(outputDir, `MediaLab_Audio_${Date.now()}.mp3`);
       const ffmpegBin = resolveFfmpegBin();
       const args = ["-y"];
@@ -1200,67 +1406,213 @@ registerRoot(RemotionRoot);
 
   server.tool(
     "place_music_with_ducking",
-    "ZERO-API MUSIC PLACEMENT + AUTO-DUCKING: Pick up a generated music file (explicit filePath or automatically the newest audio file in the user's Downloads folder), place it on the Premiere Pro music track (default A2) at startSec, and automatically lower its volume (default -20 dB) so it never overpowers the voiceover.",
+    "FULL-VIDEO MULTI-TRACK MUSIC + HARMONIC CROSSFADE + DYNAMIC VOICE-TRACKING DUCKING: Build a full-video soundtrack covering 0:00 to the end of the sequence by combining multiple mood-matched music tracks (reusing/alternating tracks across sections without monotony), blending every transition with smooth FFmpeg acrossfade, AND dynamically tracking the narrator's voice loudness (when the narrator gets quieter, the music automatically ducks proportionally lower; during natural pauses, music gently breathes). Places the mastered mix on Premiere audio track (default A2).",
     {
-      filePath: z.string().optional().describe("Full path to the music audio file; if omitted, automatically picks the newest .mp3/.wav/.m4a/.ogg file in Downloads"),
-      startSec: z.number().min(0).default(0).describe("Timeline timestamp in seconds where this music track should start"),
+      filePath: z.string().optional().describe("Optional single music file path (backward-compatible). For full-video varied music, pass 'tracks' array instead."),
+      tracks: z.array(z.object({
+        filePath: z.string().describe("Full path or filename inside MCP/input for this section's music track"),
+        durationSec: z.number().positive().optional().describe("Planned duration of this section in seconds"),
+        startSec: z.number().min(0).optional().describe("Optional section start time in seconds"),
+        endSec: z.number().positive().optional().describe("Optional section end time in seconds"),
+        mood: z.string().optional().describe("Optional mood/section label (e.g. 'intro', 'engineering', 'climax')")
+      })).optional().describe("Ordered list of varied music segments covering the video from start to end (can reuse tracks across non-adjacent sections)"),
+      startSec: z.number().min(0).default(0).describe("Timeline timestamp in seconds where the soundtrack starts (default 0)"),
+      totalDurationSec: z.number().positive().optional().describe("Target total duration in seconds (defaults to full active Premiere sequence / voiceover duration)"),
+      crossfadeSec: z.number().min(0.5).max(6).default(3.0).describe("Smooth crossfade/remix overlap duration between music tracks in seconds (default 3.0)"),
       trackIndex: z.number().int().min(0).max(10).default(1).describe("Target Premiere audio track index (1 = A2, 2 = A3)"),
-      duckDb: z.number().min(-42).max(0).default(-20).describe("Target background music volume in dB (recommended -22 to -18 dB under voiceover)")
+      voiceTrackIndex: z.number().int().min(0).max(10).default(0).describe("Narrator voiceover track index for dynamic ducking analysis (0 = A1)"),
+      voiceFilePath: z.string().optional().describe("Optional explicit voiceover audio path (auto-detected from Premiere A1 if omitted)"),
+      duckDb: z.number().min(-42).max(-4).default(-20).describe("Baseline background music level in dB under normal speech (automatically ducks even lower when narrator speaks softly)"),
+      dynamicDucking: z.boolean().default(true).describe("true = analyze narrator voiceover RMS and dynamically follow narrator loudness (recommended); false = static clip volume")
     },
-    async ({ filePath, startSec, trackIndex, duckDb }) => {
-      let chosen = filePath && fs.existsSync(filePath) ? filePath : "";
-      if (!chosen) {
-        const { inputDir } = getMcpExchangeDirs();
-        const searchDirs = [inputDir, path.join(os.homedir(), "Downloads")];
-        const audioExts = new Set([".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"]);
-        for (const dir of searchDirs) {
-          if (!fs.existsSync(dir)) continue;
-          const candidates = fs.readdirSync(dir)
+    async ({ filePath, tracks, startSec, totalDurationSec, crossfadeSec, trackIndex, voiceTrackIndex, voiceFilePath, duckDb, dynamicDucking }) => {
+      const { inputDir, outputDir, root: mcpRoot } = await resolveMcpExchangeDirs();
+      const ffmpegBin = resolveFfmpegBin();
+      const audioExts = new Set([".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac"]);
+
+      const resolveAudioPath = (p) => {
+        if (!p) return "";
+        if (fs.existsSync(p)) return p;
+        const inInput = path.join(inputDir, p);
+        if (fs.existsSync(inInput)) return inInput;
+        const inDl = path.join(os.homedir(), "Downloads", p);
+        if (fs.existsSync(inDl)) return inDl;
+        return "";
+      };
+
+      // 1) Inspect Premiere timeline for sequence duration & voiceover audio clip
+      let detectedDuration = Number(totalDurationSec) || 0;
+      let detectedVoice = voiceFilePath && fs.existsSync(voiceFilePath) ? voiceFilePath : "";
+      try {
+        const [infoRes, clipsRes] = await Promise.all([
+          callPremiere("get_timeline_info"),
+          callPremiere("get_timeline_clips")
+        ]);
+        const seqDur = Number(infoRes?.data?.durationSec || infoRes?.durationSec || 0);
+        const audioTracks = clipsRes?.data?.audioTracks || clipsRes?.audioTracks || [];
+        const vTrack = audioTracks[voiceTrackIndex] || audioTracks.find((t) => Array.isArray(t.clips) && t.clips.length);
+        let maxEnd = seqDur;
+        if (vTrack && Array.isArray(vTrack.clips)) {
+          for (const c of vTrack.clips) {
+            const endS = Number(c.endSec || 0);
+            if (endS > maxEnd) maxEnd = endS;
+            if (!detectedVoice && c.mediaPath && fs.existsSync(c.mediaPath)) {
+              detectedVoice = c.mediaPath;
+            }
+          }
+        }
+        if (!detectedDuration && maxEnd > 0) detectedDuration = Math.max(1, maxEnd - startSec);
+      } catch (_) {}
+
+      // 2) Gather music segments
+      let segments = [];
+      if (Array.isArray(tracks) && tracks.length) {
+        for (const t of tracks) {
+          const resolved = resolveAudioPath(t.filePath);
+          if (!resolved) continue;
+          let segDur = Number(t.durationSec || 0);
+          if (!segDur && typeof t.startSec === "number" && typeof t.endSec === "number" && t.endSec > t.startSec) {
+            segDur = t.endSec - t.startSec;
+          }
+          segments.push({ filePath: resolved, segDur, mood: t.mood || "" });
+        }
+      } else if (filePath) {
+        const resolved = resolveAudioPath(filePath);
+        if (resolved) segments.push({ filePath: resolved, segDur: detectedDuration || 0, mood: "" });
+      } else {
+        // Auto-discover music files in project MCP/input (preferring multiple varied files if present), then Downloads
+        const listAudio = (dir) => {
+          if (!fs.existsSync(dir)) return [];
+          return fs.readdirSync(dir)
             .map((name) => path.join(dir, name))
             .filter((p) => {
               try {
                 const st = fs.statSync(p);
-                return st.isFile() && audioExts.has(path.extname(p).toLowerCase()) && !path.basename(p).startsWith("MediaLab_Audio_");
+                return st.isFile() && audioExts.has(path.extname(p).toLowerCase()) && !path.basename(p).startsWith("MediaLab_Audio_") && !path.basename(p).startsWith("MediaLab_MusicMix_");
               } catch { return false; }
             })
-            .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
-          if (candidates.length) { chosen = candidates[0]; break; }
+            .sort((a, b) => fs.statSync(a).mtimeMs - fs.statSync(b).mtimeMs);
+        };
+        const inputFiles = listAudio(inputDir);
+        if (inputFiles.length) {
+          segments = inputFiles.map((f) => ({ filePath: f, segDur: 0, mood: "" }));
+        } else {
+          const dlFiles = listAudio(path.join(os.homedir(), "Downloads")).reverse();
+          if (dlFiles.length) segments = [{ filePath: dlFiles[0], segDur: 0, mood: "" }];
         }
       }
 
-      if (!chosen) {
+      if (!segments.length) {
         return {
           content: [{
             type: "text",
             text: JSON.stringify({
               ok: false,
-              error: "No music audio file found in Downloads. Generate the music track in Gemini, click Download, and run place_music_with_ducking again (or pass filePath)."
+              mcpInputFolder: inputDir,
+              error: `No music audio files found in ${inputDir} or Downloads. Place your generated music tracks in MCP/input and call place_music_with_ducking again.`
             }, null, 2)
           }]
         };
       }
 
+      // Probe raw durations for segments missing explicit duration
+      for (const seg of segments) {
+        const rawDur = await probeVideoDurationSec(ffmpegBin, seg.filePath);
+        seg.rawDur = rawDur > 0 ? rawDur : 30;
+      }
+
+      if (!detectedDuration) {
+        detectedDuration = segments.reduce((sum, s) => sum + (s.segDur || s.rawDur), 0);
+      }
+
+      // Fill any unset segment durations evenly & extend/alternate tracks to cover the ENTIRE video
+      const unsetCount = segments.filter((s) => !s.segDur).length;
+      if (unsetCount > 0) {
+        const usedDur = segments.reduce((sum, s) => sum + (s.segDur || 0), 0);
+        const remaining = Math.max(15, detectedDuration - usedDur);
+        const each = Math.max(18, remaining / unsetCount);
+        for (const s of segments) {
+          if (!s.segDur) s.segDur = Math.min(each, Math.max(20, s.rawDur));
+        }
+      }
+
+      // Ensure total coverage reaches detectedDuration (alternating tracks cleanly, avoiding immediate repeat when >=2 tracks)
+      const basePool = segments.map((s) => ({ ...s }));
+      let covered = segments.reduce((sum, s) => sum + s.segDur, 0);
+      let poolCursor = 0;
+      while (covered < detectedDuration - 1 && segments.length < 40) {
+        let pick = basePool[poolCursor % basePool.length];
+        if (basePool.length >= 2 && segments[segments.length - 1].filePath === pick.filePath) {
+          poolCursor++;
+          pick = basePool[poolCursor % basePool.length];
+        }
+        poolCursor++;
+        const left = detectedDuration - covered;
+        const segDur = Math.min(left, Math.max(20, pick.segDur || pick.rawDur));
+        segments.push({ filePath: pick.filePath, segDur, mood: pick.mood || "cycle" });
+        covered += segDur;
+      }
+
+      // 3) Render crossfaded bed + dynamic voice-level-tracking ducking via FFmpeg
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "medialab-music-"));
+      let finalMusicPath = "";
+      let appliedDynamicDucking = false;
+      let voiceMedianDb = null;
+
+      try {
+        const bedWav = path.join(tmpDir, "bed_crossfaded.wav");
+        await buildCrossfadedMusicBed(ffmpegBin, segments, detectedDuration, crossfadeSec, bedWav);
+
+        const outFile = path.join(outputDir, `MediaLab_MusicMix_${Date.now()}.wav`);
+        if (dynamicDucking && detectedVoice && fs.existsSync(detectedVoice)) {
+          const voiceEnv = await analyzeVoiceEnvelopeDb(ffmpegBin, detectedVoice, 0.5);
+          if (voiceEnv && voiceEnv.envDb.length > 2) {
+            voiceMedianDb = Number(voiceEnv.medianSpeechDb.toFixed(1));
+            const curve = buildDynamicGainCurve(voiceEnv, duckDb, detectedDuration);
+            await applyEnvelopeToAudioFile(ffmpegBin, bedWav, outFile, curve);
+            finalMusicPath = outFile;
+            appliedDynamicDucking = true;
+          }
+        }
+        if (!finalMusicPath) {
+          fs.copyFileSync(bedWav, outFile);
+          finalMusicPath = outFile;
+        }
+      } catch (e) {
+        // Fallback to placing first track directly if FFmpeg mix fails
+        finalMusicPath = segments[0].filePath;
+      } finally {
+        try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+      }
+
       await callPremiere("set_playhead", { timeSec: startSec });
       const importRes = await callPremiere("import_media", {
-        filePath: chosen,
+        filePath: finalMusicPath,
         trackIndex,
         isAudioOnly: true
       });
-      const volRes = await callPremiere("set_clip_volume", {
-        trackIndex,
-        clipIndex: -1,
-        gainDb: duckDb
-      });
+
+      // If dynamic ducking was already baked into the mastered mix, leave Premiere track at 0 dB; otherwise apply static duckDb
+      const volRes = appliedDynamicDucking
+        ? { ok: true, note: "Dynamic voice-tracking ducking baked into mastered mix (0 dB clip gain)" }
+        : await callPremiere("set_clip_volume", { trackIndex, clipIndex: -1, gainDb: duckDb });
 
       return {
         content: [{
           type: "text",
           text: JSON.stringify({
             ok: !!(importRes && importRes.ok),
-            musicFile: chosen,
+            masteredMusicFile: finalMusicPath,
+            mcpFolder: mcpRoot,
             placedAtSec: startSec,
+            coveredDurationSec: Number(detectedDuration.toFixed(2)),
+            segmentsCount: segments.length,
+            segments: segments.map((s) => ({ file: path.basename(s.filePath), durationSec: Number(s.segDur.toFixed(1)), mood: s.mood })),
+            crossfadeSec,
+            dynamicVoiceDucking: appliedDynamicDucking,
+            voiceMedianDb,
+            baselineDuckDb: duckDb,
             audioTrack: `A${trackIndex + 1}`,
-            volumeDb: duckDb,
             importRes,
             volRes
           }, null, 2)
@@ -1275,7 +1627,7 @@ registerRoot(RemotionRoot);
     "LIST MCP INPUT & OUTPUT FOLDERS: Show all files inside the extension's MCP/input folder (files the user placed for MCP: music from Gemini, reference videos, photos/clips) and MCP/output folder (files MCP exported for the user: lightweight MP3 audio, 9:16 Reels, Remotion graphics), along with exact folder paths.",
     {},
     async () => {
-      const { root, inputDir, outputDir } = getMcpExchangeDirs();
+      const { root, inputDir, outputDir, scope, projectDir } = await resolveMcpExchangeDirs();
       const scan = (dir) => {
         try {
           return fs.readdirSync(dir)
@@ -1293,6 +1645,8 @@ registerRoot(RemotionRoot);
           type: "text",
           text: JSON.stringify({
             ok: true,
+            scope,
+            projectDir: projectDir || null,
             mcpFolder: root,
             inputFolder: inputDir,
             outputFolder: outputDir,
@@ -1357,7 +1711,7 @@ if (isHttp) {
         bridgeOk = hr.ok;
       } catch (_) {}
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.19", bridgeReachable: bridgeOk }));
+      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.20", bridgeReachable: bridgeOk }));
       return;
     }
 

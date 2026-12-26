@@ -21,12 +21,12 @@ function refineStarts(rows,audio,scale=1){
 function refineEnvelope(rows,rms,peak){
  if(!peak){peak=0;for(const val of rms)peak=Math.max(peak,val);}
  if(peak<.003)return rows;
- const threshold=Math.max(.001,Math.min(.009,peak*.025));
+ const threshold=Math.max(.003,Math.min(.022,peak*.06));
  return rows.map((w,i)=>{
    const prev=rows[i-1],next=rows[i+1];
    if(prev&&w.start-prev.end<.13)return w;
    const k=Math.round(w.start*100);
-   const first=Math.max(0,k-10,prev?Math.ceil(prev.end*100):0);
+   const first=Math.max(k,prev?Math.ceil(prev.end*100):0);
    const last=Math.min(rms.length-3,k+(i===0?34:18),Math.floor((Math.min(w.end,next?next.start:Infinity)-.04)*100));
    for(let n=first;n<=last;n++){
      if(rms[n]<threshold||rms[n+1]<threshold||rms[n+2]<threshold*.5)continue;
@@ -51,7 +51,7 @@ function refineEnvelope(rows,rms,peak){
        let start=ms(a+(b-a)*used/total);
        used+=weights[i];
        let end=ms(a+(b-a)*used/total);
-       if(prev && start<=prev.start && prev.word===word && prev.end===end)continue;
+       if(prev && norm(prev.word)===norm(word) && norm(word).length>=2 && (start-prev.start)<.45)continue;
        if(prev && /^[،,:;؛.!?؟…]+$/.test(word)){prev.word+=word;prev.end=Math.max(prev.end,end);continue;}
        if(prev && start<=prev.start){
          start=ms(prev.start+Math.max(.001,(Math.min(prev.end,end)-prev.start)/2));
@@ -165,9 +165,11 @@ function refineEnvelope(rows,rms,peak){
    const ordered=items.filter(h=>Number.isFinite(+h.start)&&h.text).map(h=>({...h,start:ms(Math.max(0,+h.start))})).sort((a,b)=>a.start-b.start);
    const kept=[];
    for(const h of ordered){
+     if(h.text)h.text=String(h.text).replace(/^[.,،؛:!؟…\-–—•"«»'()]+|[.,،؛:!؟…\-–—•"«»'()]+$/g,"").trim();
+     if(!h.text)continue;
      const prev=kept[kept.length-1];
      if(prev&&h.start-prev.start<.05)continue;
-     if(prev)prev.end=ms(Math.min(prev.end,Math.max(prev.start+0.35,h.start-0.08)));
+     if(prev)prev.end=ms(Math.min(prev.end,h.start,Math.max(prev.start+0.35,h.start-0.08)));
      h.end=ms(h.start+(h.lockedDuration>0?h.lockedDuration:+duration||4));
      kept.push(h);
    }

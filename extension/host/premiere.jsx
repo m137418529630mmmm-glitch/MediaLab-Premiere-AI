@@ -2730,6 +2730,19 @@ if (isAudioOnly) {
         try {
           if (props.scale.isTimeVarying && props.scale.isTimeVarying()) props.scale.setTimeVarying(false);
           props.scale.setValue(nextVal, true);
+          // Keep lower-third / caption clips anchored near bottom instead of floating toward center when shrunk
+          if (props.position && cur !== nextVal) {
+            try {
+              var posVal = props.position.getValue();
+              if (posVal && posVal.length >= 2) {
+                var isLower = (targets[k].parentTrackIndex === 3); // V4 captions/lower-thirds
+                if (isLower) {
+                  var dyNorm = 0.30 * (cur - nextVal) / 100.0;
+                  props.position.setValue([posVal[0], Math.max(0.05, Math.min(0.98, posVal[1] + dyNorm))], true);
+                }
+              }
+            } catch (_pErr) {}
+          }
           lastVal = nextVal;
         } catch (_) {}
       }
