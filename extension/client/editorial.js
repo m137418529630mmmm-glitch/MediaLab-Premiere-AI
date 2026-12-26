@@ -87,7 +87,7 @@ function render(cv,s,o={},t,tm){
  if(s.collection==="studio")return modern(cv,s,o,t,tm);
  const c=cv.getContext("2d",{willReadFrequently:true}),W=cv.width,H=cv.height;
  c.clearRect(0,0,W,H);tm=tm||G.defaultTiming(s.kind,4);
- const q=Math.min(cap(t/tm.I),cap((tm.D-t)/tm.O));if(!q)return;
+ const qi=tm.I>0?cap(t/tm.I):1,qo=tm.O>0?cap((tm.D-t)/tm.O):1,q=Math.min(qi,qo);if(!q)return;
  const p=ease(q),sp=ease((q-.2)/.8),k=Math.min(W/1600,H/900),w=W/k,h=H/k;
  const big=s.kind==="title",i=s.art,m=G.palettes[s.pal],a=o.c1||m.c1,b=o.c2||m.c2,f=o.c3||m.c3;
  const main=String(o.text||"").trim()||(en()?"The last day":"اليوم الأخير"),sub=o.noSide?"":String(o.sub||"").trim();
@@ -97,7 +97,7 @@ function render(cv,s,o={},t,tm){
  const r=Math.min(big?548:463,Math.max(big?286:165,c.measureText(main).width/2+20,sub?Math.min(420,sub.length*10):0));
  const margin=r+(big?196:174);
  c.translate(o.position==="right"?w-margin:o.position==="left"?margin:w/2,big?h*.475:h*.766);
- c.translate((i%2?75:-70)*(1-p),55*(1-p));c.scale(.91+.09*p,.91+.09*p);
+ const uScale=Math.max(.4,Math.min(1.5,(Number(o.scale)||100)/100));c.translate((i%2?75:-70)*(1-p),55*(1-p));c.scale((.91+.09*p)*uScale,(.91+.09*p)*uScale);
  c.globalAlpha=cap(q*4);c.lineJoin="round";c.lineCap="round";
  const write=(txt,x,y,sz,col,max=2*r,out,l)=>type(c,txt,font,sz,max,x,y,col,out,l);
  const label=(y,col,sz=big?45:35)=>{if(!sub)return;c.save();c.globalAlpha*=sp;shadow(c,"#000d",3,8);type(c,sub,"IBM Plex Sans Arabic",sz,2*r,0,y+18*(1-sp),col);c.restore();};
@@ -210,7 +210,7 @@ function social(c,W,H,t,o={},i){
  const ar=o.lang!=="en",done=t>.54,n=o.name||"MediaLab",name=done?(ar?"تم الاشتراك":"Subscribed"):(ar?"اشترك":"Subscribe");
  const red=["#ee2738","#fc552d","#ffd950","#f83b34"][i],ink=["#151922","#161a22","#191727","#201214"][i],white=i===2?"#fffbe9":"#ffffff";
  c.save();c.scale(u,u);c.translate(pos.endsWith("right")?w-498:pos.endsWith("left")?498:w/2,(pos.startsWith("top")?h*.195:h*.8)+85*(1-p));
- c.globalAlpha*=cap(p*2);c.scale(.8+.2*p,.8+.2*p);
+ const uSoc=Math.max(.4,Math.min(1.5,(Number(o.scale)||100)/100));c.globalAlpha*=cap(p*2);c.scale((.8+.2*p)*uSoc,(.8+.2*p)*uSoc);
  const beat=x=>1+.19*Math.sin(Math.PI*cap((t-x+.025)/.115));
  const x=i===0?87:0,l=i===0?-110:-223,r=i===0?296:223,y=i===0?0:29;
  const text=(s,xx,yy,sz,m,f)=>type(c,s,"Almarai",sz,m,xx,yy,f);

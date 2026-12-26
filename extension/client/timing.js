@@ -137,6 +137,18 @@ function refineEnvelope(rows,rms,peak){
        if(val>score){score=val;best=n;}
      }
      if(best<0 && sn[j] && near(key,sn[j]) && ((sn[j+1] && sn[j+1]===hn[i+1]) || (j>0&&sn[j-1]===hn[i-1])))best=j;
+     // Support cut/reordered paragraphs AND standalone headings separated by 1.2s+ pauses
+     const afterPause = i===0 || (words[i].start - words[i-1].end >= 1.2);
+     if((best<0 || afterPause) && arr.length){
+       let rBest=-1, rScore=0;
+       for(let k=0;k<arr.length;k++){
+         const n=arr[k];
+         const val=(sn[n+1]&&sn[n+1]===hn[i+1]?3:0)+(sn[n+2]&&sn[n+2]===hn[i+2]?2:0)+(n>0&&i>0&&sn[n-1]===hn[i-1]?2:0)+(afterPause&&arr.length<=3?2:0);
+         const minNeed = afterPause ? 2 : 3;
+         if(val>=minNeed && val>rScore){rScore=val;rBest=n;}
+       }
+       if(rBest>=0 && (best<0 || rScore>=3))best=rBest;
+     }
      if(best<0)return {...w};
      j=best+1;
      return /[0-9٠-٩۰-۹]/.test(w.word+s[best])?{...w}:{...w,word:s[best]};
@@ -155,7 +167,7 @@ function refineEnvelope(rows,rms,peak){
    for(const h of ordered){
      const prev=kept[kept.length-1];
      if(prev&&h.start-prev.start<.05)continue;
-     if(prev)prev.end=ms(Math.min(prev.end,h.start));
+     if(prev)prev.end=ms(Math.min(prev.end,Math.max(prev.start+0.35,h.start-0.08)));
      h.end=ms(h.start+(h.lockedDuration>0?h.lockedDuration:+duration||4));
      kept.push(h);
    }
@@ -207,6 +219,11 @@ function scriptMarks(script,words,allowed){
    for(let i=start;i+seq.length<=keys.length;i++){
      if(keys[i]===seq[0]&&seq.every((k,j)=>keys[i+j]===k&&(!j||words[i+j].start-words[i+j-1].end<1.25)))return i;
    }
+   if(start>0){
+     for(let i=0;i<start&&i+seq.length<=keys.length;i++){
+       if(keys[i]===seq[0]&&seq.every((k,j)=>keys[i+j]===k&&(!j||words[i+j].start-words[i+j-1].end<1.25)))return i;
+     }
+   }
    return -1;
  }
  const clean=s=>s.replace(/^(?:#{1,6}\s*|\*\*|\[?(?:عنوان(?: الفقرة| رئيسي)?|كابشن(?: مميز)?|title|heading|caption|highlight)\]?\s*[:：\-–]?\s*)/i,"").replace(/[\[\]*_]/g,"").trim();
@@ -218,7 +235,7 @@ function scriptMarks(script,words,allowed){
    const natural=/^(?:الفصل|الجزء|اليوم|المرحلة|الحلقة|الباب|المقدمة|الخاتمة|الفكرة|المحور|الخطوة|chapter|part|day|section|step|introduction|conclusion)(?:\s|$|[:：])/i.test(line);
    const fragment=line.split(/[،.؟!؛:：]|\s+[–—-]\s+/)[0];
    const standalone=!cap&&(label||natural&&tokens(fragment).length<=7||/^\*\*[^*]+\*\*$/.test(raw)||
-     (tokens(line).length<=7&&lines[l+1]&&tokens(lines[l+1]).length>=9&&!/[،.!؟?؛]$/.test(line)));
+     (tokens(line).length<=7&&lines[l+1]&&tokens(lines[l+1]).length>=5&&!/[،.!؟?؛]$/.test(line)));
    const use=natural&&!label&&tokens(line).length>8?fragment:line;
    let at=match(use,cursor);
    if(at<0&&label&&lines[l+1]){

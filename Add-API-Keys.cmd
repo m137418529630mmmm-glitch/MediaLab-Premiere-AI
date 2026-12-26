@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
 title MediaLab AI Studio - API Keys Setup (Before GitHub Upload)
+set "ML_ROOT=%~dp0"
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference = 'Stop'; " ^
   "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; " ^
@@ -44,9 +45,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  _fs = (ToB64 $freesnd); " ^
   "  keyGemini = ''; keyGroq = ''; keyPexels = ''; keyPixabay = ''; keyGiphy = ''; keyFreesound = '' " ^
   "}; " ^
-  "$outPath = Join-Path '%~dp0' 'extension\client\api-config.js'; " ^
+  "$outPath = Join-Path $env:ML_ROOT 'extension\client\api-config.js'; " ^
   "$js = 'window.MEDIALAB_DEFAULT_KEYS = ' + ($obj | ConvertTo-Json -Depth 5) + ';'; " ^
-  "Set-Content -Path $outPath -Value $js -Encoding UTF8; " ^
+  "[System.IO.File]::WriteAllText($outPath, $js, (New-Object System.Text.UTF8Encoding($false))); " ^
   "Write-Host '====================================================================' -ForegroundColor Green; " ^
   "Write-Host ('[SUCCESS] Keys encoded & saved into: ' + $outPath) -ForegroundColor Green; " ^
   "Write-Host ('  Gemini keys   : ' + $(if($gemini){($gemini -split ',').Count}else{0})) -ForegroundColor White; " ^

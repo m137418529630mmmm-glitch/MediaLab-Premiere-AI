@@ -61,7 +61,7 @@ if (!$selected) {
     New-Item -ItemType Directory -Path $private -Force | Out-Null
     $selected = Join-Path $private 'ffmpeg.exe'
     Copy-Item -LiteralPath $binary.FullName -Destination $selected -Force
-    Copy-Item -LiteralPath (Join-Path $binary.DirectoryName 'ffprobe.exe') -Destination $private -Force
+    $oldFfprobe = Join-Path $private 'ffprobe.exe'; if (Test-Path -LiteralPath $oldFfprobe) { Remove-Item -LiteralPath $oldFfprobe -Force -ErrorAction SilentlyContinue }
   } finally {
     Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
   }

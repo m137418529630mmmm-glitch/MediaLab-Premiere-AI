@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13,18 +13,19 @@
         <img src="./mp-icon.png" alt="MP" class="brand-logo" />
         <div>
           <div class="brand-title">MediaLab AI Studio</div>
-          <div class="brand-sub" id="sidebarVersion">الإصدار v1.0.7</div>
+          <div class="brand-sub" id="sidebarVersion">Version v1.0.19</div>
         </div>
       </div>
 
       <nav class="nav-list">
-        <button class="nav-btn active" data-tab="installer">⚙️ التثبيت</button>
-        <button class="nav-btn" data-tab="tunnel">📱 النفق (MCP)</button>
-        <button class="nav-btn" data-tab="updates" id="navUpdatesBtn">🔄 التحديث <span id="updNavDot" class="nav-dot hidden"></span></button>
+        <button class="nav-btn active" data-tab="installer" data-i18n="nav_installer">⚙️ Setup</button>
+        <button class="nav-btn" data-tab="tunnel" data-i18n="nav_tunnel">📱 Tunnel (MCP)</button>
+        <button class="nav-btn" data-tab="updates" id="navUpdatesBtn"><span data-i18n="nav_updates">🔄 Updates</span> <span id="updNavDot" class="nav-dot hidden"></span></button>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="pill-ok">متوافق مع Premiere 2020–2026</div>
+        <button id="btnToggleLang" class="btn btn-soft" style="width:100%;margin-bottom:8px;justify-content:center;" type="button">🌐 العربية</button>
+        <div class="pill-ok" data-i18n="compat_badge">Premiere Pro 2020–2026 Compatible</div>
       </div>
     </aside>
 
@@ -32,35 +33,35 @@
       <!-- TAB 1: INSTALLER -->
       <section id="tab-installer" class="tab-panel active">
         <header class="panel-header">
-          <h1>تثبيت الإضافة وفحص الأدوات</h1>
-          <p>البرنامج يفحص جهازك أولاً: أي أداة موجودة بالفعل يستخدمها بدون تكرار، ويحمّل الناقص فقط في مجلد خاص يُمسح بالكامل عند إزالة البرنامج.</p>
+          <h1 data-i18n="h1_installer">Extension Setup &amp; System Check</h1>
+          <p data-i18n="p_installer">Scans your PC first: existing tools are reused without duplication, and only missing tools are downloaded to a private folder that is removed on uninstall.</p>
         </header>
 
         <div class="status-grid" id="statusGrid">
-          <div class="status-card"><span class="dot" id="stExt"></span><div><strong>إضافة Premiere Pro</strong><small id="stExtTxt">جاري الفحص...</small></div></div>
-          <div class="status-card"><span class="dot" id="stCep"></span><div><strong>وضع CEP Debug Mode</strong><small id="stCepTxt">جاري الفحص...</small></div></div>
-          <div class="status-card"><span class="dot" id="stFf"></span><div><strong>FFmpeg (الصوت والانتقالات)</strong><small id="stFfTxt">جاري الفحص...</small></div></div>
-          <div class="status-card"><span class="dot" id="stNode"></span><div><strong>Node.js (MCP + Whisper)</strong><small id="stNodeTxt">جاري الفحص...</small></div></div>
-          <div class="status-card"><span class="dot" id="stWhisper"></span><div><strong>Whisper Tiny + MCP SDK</strong><small id="stWhisperTxt">جاري الفحص...</small></div></div>
-          <div class="status-card"><span class="dot" id="stCf"></span><div><strong>Cloudflared (نفق الموبايل)</strong><small id="stCfTxt">جاري الفحص...</small></div></div>
+          <div class="status-card"><span class="dot" id="stExt"></span><div><strong data-i18n="st_ext_title">Premiere Pro Extension</strong><small id="stExtTxt" data-i18n="checking">Checking...</small></div></div>
+          <div class="status-card"><span class="dot" id="stCep"></span><div><strong data-i18n="st_cep_title">CEP Debug Mode</strong><small id="stCepTxt" data-i18n="checking">Checking...</small></div></div>
+          <div class="status-card"><span class="dot" id="stFf"></span><div><strong data-i18n="st_ff_title">FFmpeg (Audio &amp; Graphics)</strong><small id="stFfTxt" data-i18n="checking">Checking...</small></div></div>
+          <div class="status-card"><span class="dot" id="stNode"></span><div><strong data-i18n="st_node_title">Node.js (MCP + Whisper)</strong><small id="stNodeTxt" data-i18n="checking">Checking...</small></div></div>
+          <div class="status-card"><span class="dot" id="stWhisper"></span><div><strong data-i18n="st_whisper_title">Whisper Tiny + MCP SDK</strong><small id="stWhisperTxt" data-i18n="checking">Checking...</small></div></div>
+          <div class="status-card"><span class="dot" id="stCf"></span><div><strong data-i18n="st_cf_title">Cloudflared (Mobile Tunnel)</strong><small id="stCfTxt" data-i18n="checking">Checking...</small></div></div>
         </div>
 
         <div class="card">
-          <h2>1) فحص وتحميل الأدوات الناقصة فقط</h2>
-          <p class="muted">لا يعيد تحميل أي أداة موجودة على جهازك. الأدوات المحمّلة هنا تُحذف تلقائياً مع البرنامج عند الإزالة.</p>
+          <h2 data-i18n="card1_title">1) Check &amp; Download Missing Tools Only</h2>
+          <p class="muted" data-i18n="card1_desc">Skips any tool already installed on your PC. Private tools downloaded here are automatically removed if you uninstall the app.</p>
           <div class="btn-row">
-            <button id="btnDownloadMissing" class="btn btn-accent">⬇️ فحص وتحميل الأدوات الناقصة فقط</button>
+            <button id="btnDownloadMissing" class="btn btn-accent" data-i18n="btn_download_missing">⬇️ Check &amp; Download Missing Tools</button>
             <span id="rtProgressText" class="progress-badge"></span>
           </div>
         </div>
 
         <div class="card">
-          <h2>2) تثبيت أو مسح إضافة Adobe Premiere Pro والبرنامج</h2>
-          <p class="muted">ينسخ الإضافة إلى مجلد Adobe CEP (يدعم Premiere 2022 و2024 وأحدث)، ويفعّل وضع المطور تلقائياً.</p>
+          <h2 data-i18n="card2_title">2) Install or Remove Adobe Premiere Pro Extension</h2>
+          <p class="muted" data-i18n="card2_desc">Installs the panel to Adobe CEP (supports Premiere Pro 2020–2026) and enables CEP Debug Mode automatically.</p>
           <div class="btn-row">
-            <button id="btnInstallExt" class="btn btn-primary">🚀 تثبيت / تحديث الإضافة في Premiere Pro</button>
-            <button id="btnOpenExtFolder" class="btn btn-soft">📂 فتح مجلد الإضافة</button>
-            <button id="btnUninstallAll" class="btn btn-danger">🗑️ مسح البرنامج والإضافة بالكامل</button>
+            <button id="btnInstallExt" class="btn btn-primary" data-i18n="btn_install_ext">🚀 Install / Update Premiere Pro Extension</button>
+            <button id="btnOpenExtFolder" class="btn btn-soft" data-i18n="btn_open_ext">📂 Open Extension Folder</button>
+            <button id="btnUninstallAll" class="btn btn-danger" data-i18n="btn_uninstall_all">🗑️ Uninstall App &amp; Extension</button>
           </div>
           <div id="installResult" class="notice hidden"></div>
         </div>
@@ -69,35 +70,36 @@
       <!-- TAB 2: TUNNEL & MCP -->
       <section id="tab-tunnel" class="tab-panel">
         <header class="panel-header">
-          <h1>ربط Gemini و Antigravity و OpenCode (MCP)</h1>
-          <p>تحكم في Adobe Premiere Pro من موبايلك عبر Google Gemini أو من جهازك عبر Antigravity بضغطة زر.</p>
+          <h1 data-i18n="h1_tunnel">Connect Gemini, Antigravity &amp; OpenCode (MCP)</h1>
+          <p data-i18n="p_tunnel">Control Adobe Premiere Pro from your phone via Google Gemini or locally from Antigravity with one click.</p>
         </header>
 
         <div class="card">
-          <h2>تشغيل نفق الموبايل السريع (Cloudflare Tunnel)</h2>
+          <h2 data-i18n="tunnel_card_title">Cloud Tunnel (Cloudflare Tunnel)</h2>
           <div class="btn-row">
-            <button id="btnStartTunnel" class="btn btn-primary">▶️ تشغيل النفق</button>
-            <button id="btnStopTunnel" class="btn btn-danger" disabled>⏹ إيقاف النفق</button>
+            <button id="btnStartTunnel" class="btn btn-primary" data-i18n="btn_start_tunnel">▶️ Start Tunnel</button>
+            <button id="btnStopTunnel" class="btn btn-danger" disabled data-i18n="btn_stop_tunnel">⏹ Stop Tunnel</button>
           </div>
 
           <div id="tunnelUrlBox" class="url-box hidden">
-            <label>انسخ هذا الرابط والصقه في Gemini → Settings → Connected Apps (Custom MCP):</label>
+            <label data-i18n="tunnel_url_label">Copy this URL and paste it in Gemini → Settings → Connected Apps (Custom MCP):</label>
             <div class="input-row">
               <input type="text" id="txtTunnelUrl" readonly />
-              <button id="btnCopyTunnelUrl" class="btn btn-accent">📋 نسخ الرابط</button>
+              <button id="btnCopyTunnelUrl" class="btn btn-accent" data-i18n="btn_copy_url">📋 Copy URL</button>
             </div>
           </div>
 
-          <pre id="tunnelLog" class="log-box">جاهز للتشغيل...</pre>
+          <pre id="tunnelLog" class="log-box" data-i18n="tunnel_ready">Ready to start...</pre>
         </div>
 
         <div class="card">
-          <h2>ربط Antigravity و OpenCode (المحلي)</h2>
+          <h2 data-i18n="local_mcp_title">Local Antigravity &amp; OpenCode Integration</h2>
           <div class="btn-row">
-            <button id="btnCopyAntigravity" class="btn btn-soft">📋 نسخ إعداد Antigravity</button>
-            <button id="btnCopyOpencode" class="btn btn-soft">📋 نسخ إعداد OpenCode</button>
-            <button id="btnTestMcpConn" class="btn btn-accent">🧪 فحص الاتصال ببريمير و MCP</button>
-            <button id="btnOpenConfigDir" class="btn btn-soft">📂 فتح مجلد الإعدادات</button>
+            <button id="btnCopyAntigravity" class="btn btn-soft" data-i18n="btn_copy_ag">📋 Copy Antigravity Config</button>
+            <button id="btnCopyOpencode" class="btn btn-soft" data-i18n="btn_copy_oc">📋 Copy OpenCode Config</button>
+            <button id="btnTestMcpConn" class="btn btn-accent" data-i18n="btn_test_mcp">🧪 Test Premiere &amp; MCP Connection</button>
+            <button id="btnOpenConfigDir" class="btn btn-soft" data-i18n="btn_open_cfg">📂 Open Config Folder</button>
+            <button id="btnOpenMcpDir" class="btn btn-soft" data-i18n="btn_open_mcp">📂 Open MCP Files Folder (input / output)</button>
           </div>
         </div>
       </section>
@@ -105,22 +107,22 @@
       <!-- TAB 3: UPDATES -->
       <section id="tab-updates" class="tab-panel">
         <header class="panel-header">
-          <h1>التحديثات</h1>
-          <p>تحقق من أحدث إصدارات MediaLab AI Studio وإضافة Adobe Premiere Pro وقم بالتحديث مباشرة.</p>
+          <h1 data-i18n="h1_updates">Updates</h1>
+          <p data-i18n="p_updates">Check for the latest versions of MediaLab AI Studio and the Adobe Premiere Pro extension and update directly.</p>
         </header>
 
         <div class="card">
-          <h2>الإصدار الحالي: <span id="updCurrentVersion" style="color:#60a5fa;">v1.0.7</span></h2>
-          <p id="updStatusMsg" class="muted">أنت جاهز للتحقق من التحديثات.</p>
+          <h2><span data-i18n="current_version_lbl">Current Version:</span> <span id="updCurrentVersion" style="color:#60a5fa;">v1.0.19</span></h2>
+          <p id="updStatusMsg" class="muted" data-i18n="upd_ready">Ready to check for updates.</p>
 
           <div id="updProgressWrap" class="progress-wrap hidden">
             <div id="updProgressBar" class="progress-bar" style="width:0%"></div>
           </div>
 
           <div class="btn-row" style="margin-top:14px;">
-            <button id="btnQuickPatchExt" class="btn btn-accent">⚡ تحديث الإضافة السريع</button>
-            <button id="btnCheckUpdates" class="btn btn-primary">🔄 تحديث التطبيق</button>
-            <button id="btnInstallUpdateNow" class="btn btn-primary hidden">🚀 إعادة التشغيل وتثبيت التحديث</button>
+            <button id="btnQuickPatchExt" class="btn btn-accent" data-i18n="btn_quick_patch">⚡ Quick Extension Update</button>
+            <button id="btnCheckUpdates" class="btn btn-primary" data-i18n="btn_check_updates">🔄 Check App Updates</button>
+            <button id="btnInstallUpdateNow" class="btn btn-primary hidden" data-i18n="btn_restart_update">🚀 Restart &amp; Install Update</button>
           </div>
         </div>
       </section>

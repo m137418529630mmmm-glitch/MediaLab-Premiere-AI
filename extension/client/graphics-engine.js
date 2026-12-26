@@ -74,7 +74,7 @@ function frame(c,W,H){
 function render(cv,s,raw={},t,tm){
  const c=cv.getContext("2d",{willReadFrequently:true}),W=cv.width,H=cv.height;
  c.clearRect(0,0,W,H);
- const intro=clamp(t/tm.I),outro=clamp((tm.D-t)/tm.O),q=Math.min(intro,outro);
+ const intro=tm.I>0?clamp(t/tm.I):1,outro=tm.O>0?clamp((tm.D-t)/tm.O):1,q=Math.min(intro,outro);
  if(!s||q<=0)return;
  const [w,h]=frame(c,W,H),big=s.kind==="title",i=s.studioIndex||s.index;
  const pal=palettes[s.pal],a=raw.c1||pal.c1,b=raw.c2||pal.c2,f=raw.c3||pal.c3;

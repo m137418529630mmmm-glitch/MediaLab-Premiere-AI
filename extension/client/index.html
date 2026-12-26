@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -14,7 +14,7 @@
     <div class="ml-topbar">
       <div class="ml-brand">
         <img src="./assets/medialab-logo.png" alt="MediaLab Publishing" />
-        <span class="ml-brand-badge">PPRO AI v1.0.7</span>
+        <span class="ml-brand-badge">PPRO AI v1.0.19</span>
       </div>
       <div class="ml-topbar-actions">
         <button type="button" id="switchLang" class="btn">EN</button>
@@ -22,13 +22,13 @@
           <span class="status-dot"></span>
           <span id="bridgeStatusText">Bridge Ready</span>
         </span>
-        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.7)">🔄</button>
+        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.19)">🔄</button>
         <button id="btnRefreshPpro" class="btn btn-icon" title="Refresh Premiere Project Info">↻</button>
         <button id="btnOpenSettings" class="btn btn-icon" title="Settings">⚙</button>
       </div>
     </div>
 
-    <div class="taskbar"><select id="task" aria-label="Tools"></select><input id="taskQuery" placeholder="بحث سريع" type="search" autocomplete="off" /><div id="matches" hidden></div></div>
+    <div class="taskbar"><select id="task" aria-label="Tools"></select><input id="taskQuery" placeholder="بحث في الأدوات" type="search" autocomplete="off" /><div id="matches" hidden></div></div>
     <nav id="shortcuts"></nav>
     <nav class="ml-tabs" hidden>
       <button class="ml-tab active" data-tab="ai" data-i18n="tab_ai">🤖 AI &amp; MCP</button>
@@ -71,7 +71,7 @@
           <button id="btnCopySkills" class="btn" data-i18n="copy_skills">Copy Editing Skills</button>
         </div>
         <div class="form-grid-2" style="margin-top:6px;">
-          <button id="btnStartMcpTunnel" class="btn btn-soft" type="button">🚀 تشغيل نفق الموبايل (Gemini)</button>
+          <button id="btnStartMcpTunnel" class="btn btn-soft" type="button">تشغيل الاتصال السحابي (Gemini MCP)</button>
           <button id="btnTestMcp" class="btn" type="button">🧪 فحص جاهزية MCP</button>
         </div>
         <div id="mcpDiagStatus" class="ml-muted" style="margin-top:6px;font-size:11px;line-height:1.5;"></div>
@@ -85,7 +85,7 @@
           <span class="ml-card-title" data-i18n="byok_title">Smart Editor Chat (Your Own API Key)</span>
           <select id="aiProviderSelect" style="width:auto;padding:4px 6px;">
             <option value="gemini">Google Gemini</option>
-            <option value="groq">Groq (Free &amp; Fast)</option>
+            <option value="groq">Groq</option>
             <option value="openai">OpenAI</option>
             <option value="deepseek">DeepSeek</option>
             <option value="openrouter">OpenRouter</option>
@@ -197,9 +197,17 @@
         <div class="form-row">
           <label class="ml-label" data-i18n="trans_coverage">Transition Placement</label>
           <select id="selTransCoverage">
-            <option value="1" data-i18n="trans_cov_all">Every cut (100%)</option>
-            <option value="0.7" data-i18n="trans_cov_70">Random 70% of cuts (Documentary feel)</option>
-          </select>
+              <option value="0.1">نسبة 10% من القصّات</option>
+              <option value="0.2">نسبة 20% من القصّات</option>
+              <option value="0.3">نسبة 30% من القصّات</option>
+              <option value="0.4">نسبة 40% من القصّات</option>
+              <option value="0.5">نسبة 50% من القصّات</option>
+              <option value="0.6">نسبة 60% من القصّات</option>
+              <option value="0.7">نسبة 70% من القصّات</option>
+              <option value="0.8">نسبة 80% من القصّات</option>
+              <option value="0.9">نسبة 90% من القصّات</option>
+              <option value="1.0" selected>نسبة 100% من القصّات</option>
+            </select>
         </div>
         <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
           <input type="checkbox" id="chkAudioFade" style="width:auto;" />
@@ -218,7 +226,7 @@
 
       <div class="ml-card">
         <div class="ml-card-header">
-          <span class="ml-card-title">🎯 الزووم الذكي عند المؤشر (Smart Zoom)</span>
+          <span class="ml-card-title">الزووم التفاعلي عند المؤشر (Smart Zoom)</span>
           <button type="button" id="btnResetZoomFocus" class="btn btn-soft" style="padding:3px 8px;font-size:10.5px;">↺ منتصف الكادر</button>
         </div>
         <div class="form-row">
@@ -244,7 +252,7 @@
             <label class="ml-label">حركة الزووم</label>
             <select id="selZoomEase">
               <option value="smooth" selected>ناعم (Smooth)</option>
-              <option value="fast">سريع (Fast)</option>
+              <option value="fast">حركة سريعة (Fast)</option>
               <option value="gentle">هادئ سينمائي (Gentle)</option>
             </select>
           </div>
@@ -388,11 +396,16 @@
         <div class="form-grid-2">
           <div class="form-row">
             <label class="ml-label">Video track (0 = V1)</label>
-            <select id="gfxTrack" class="track-select"><option value="0">V1</option><option value="1" selected>V2</option><option value="2">V3</option><option value="3">V4</option><option value="4">V5</option><option value="5">V6</option></select>
+            <select id="gfxTrack" class="track-select"><option value="0">V1</option><option value="1">V2</option><option value="2">V3</option><option value="3">V4</option><option value="4" selected>V5</option><option value="5">V6</option></select>
           </div>
           <div class="form-row">
             <label class="ml-label" style="display:flex;justify-content:space-between;"><span>حجم العنوان / القالب</span><span id="gfxScaleVal" style="color:var(--em);font-weight:700;">85%</span></label>
             <input type="range" id="gfxScale" min="45" max="130" step="5" value="85" style="width:100%;" />
+            <div style="display:flex;gap:4px;margin-top:4px;">
+              <button type="button" id="btnClipScaleDown" class="btn btn-soft" style="flex:1;padding:3px 6px;font-size:11px;" title="تصغير الكليب المحدد مباشرة على التايملاين">➖ تصغير</button>
+              <button type="button" id="btnClipScaleApply" class="btn btn-soft" style="flex:1;padding:3px 6px;font-size:11px;" title="تطبيق الحجم على الكليب المحدد في التايملاين">تطبيق على التايملاين</button>
+              <button type="button" id="btnClipScaleUp" class="btn btn-soft" style="flex:1;padding:3px 6px;font-size:11px;" title="تكبير الكليب المحدد مباشرة على التايملاين">➕ تكبير</button>
+            </div>
           </div>
           <div class="form-row">
             <label class="ml-label">Colors (optional)</label>
@@ -418,14 +431,14 @@
         <div class="gfx-progress"><div id="gfxProgress"></div></div>
         <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
           <input type="checkbox" id="chkGfxInstantAdd" style="width:auto;" />
-          <span>⚡ إضافة فورية للتايم لاين عند الضغط على أي قالب</span>
+          <span>إدراج مباشر في التايملاين عند اختيار القالب</span>
         </label>
         <div class="form-grid-2">
           <button id="btnAddGraphic" class="btn btn-primary" data-i18n="gfx_add">➕ إضافة للتايم لاين</button>
           <button id="btnUpdateGraphic" class="btn btn-soft" data-i18n="gfx_update">✏️ تعديل الكليب المحدد</button>
         </div>
         <button id="btnRenderDragGraphic" class="btn btn-full" style="margin-top:6px;" data-i18n="gfx_render_drag">📥 إرسال لـ Project Bin (للسحب من بريمير)</button>
-        <button id="btnApplySelectedToHighlights" class="btn btn-soft btn-full" style="margin-top:6px;" data-i18n="gfx_apply_hl">✨ تطبيق القالب المختار على الكابشن المميز</button>
+        <button id="btnApplySelectedToHighlights" class="btn btn-soft btn-full" style="margin-top:6px;" data-i18n="gfx_apply_hl">تطبيق القالب المختار على الكابشن المميز</button>
         <div id="gfxDragBox" style="display:none;margin-top:8px;padding:8px;border:1px dashed #DE3831;border-radius:8px;background:var(--primary-red-light);cursor:grab;" draggable="true">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
             <span id="gfxDragLabel" style="font-size:11px;font-weight:700;color:#DE3831;">✋ اسحب القالب للتايم لاين</span>
@@ -447,8 +460,8 @@
           <span id="voiceSrtStatus" class="ml-brand-badge">Groq</span>
         </div>
         <div id="voiceEngineQuickBar" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
-          <button type="button" id="btnVoiceGroq" class="btn btn-primary" style="font-size:11px;padding:6px 8px;">⚡ Groq (سحابي سريع — افتراضي)</button>
-          <button type="button" id="btnVoiceLocal" class="btn btn-soft" style="font-size:11px;padding:6px 8px;">💻 Whisper محلي (أوفلاين)</button>
+          <button type="button" id="btnVoiceGroq" class="btn btn-primary" style="font-size:11px;padding:6px 8px;">Groq Whisper</button>
+          <button type="button" id="btnVoiceLocal" class="btn btn-soft" style="font-size:11px;padding:6px 8px;">Whisper (محلي)</button>
         </div>
         <div class="form-row">
           <label class="ml-label" data-i18n="voice_pick_label">1) ملف الصوت أو الفيديو (.mp3, .wav, .m4a, .mp4)</label>
@@ -467,9 +480,9 @@
         <div class="form-row">
           <label class="ml-label">3) محرك تفريغ الصوت (STT Engine)</label>
           <select id="selVoiceEngine">
-            <option value="groq-whisper" selected>⚡ Groq Whisper Large v3 (سحابي دقيق وسريع — افتراضي)</option>
-            <option value="whisper-tiny">💻 Whisper Tiny (محلي أوفلاين)</option>
-            <option value="whisper-base">💻 Whisper Base (محلي أكبر)</option>
+            <option value="groq-whisper" selected>Groq Whisper Large v3</option>
+            <option value="whisper-tiny">Whisper Tiny (محلي)</option>
+            <option value="whisper-base">Whisper Base (محلي)</option>
           </select>
         </div>
         <div class="form-grid-2">
@@ -484,7 +497,7 @@
           <div class="form-row" style="display:flex;align-items:flex-end;">
             <label style="display:flex;align-items:center;gap:6px;font-size:11px;margin:4px 0 6px;cursor:pointer;">
               <input type="checkbox" id="chkAutoProofreadAfterSrt" checked style="width:auto;" />
-              <span>⚡ تدقيق تلقائي بنفس مسار التفريغ</span>
+              <span>تدقيق لغوي تلقائي بعد التفريغ (Gemini)</span>
             </label>
                     <div id="voiceProgressWrap" style="display:none;margin:6px 0 8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:4px;">
@@ -498,7 +511,7 @@
         <button id="btnTranscribeVoice" class="btn btn-primary btn-full" data-i18n="voice_btn">تفريغ الصوت</button>
           </div>
         </div>
-        <div id="voiceEngineHint" class="ml-muted">يفرّغ الصوت محلياً بـ Whisper Tiny (مفتوح المصدر بدون Gemini) ثم يصحّح الكلمات تلقائياً من الاسكريبت الأصلي.</div>
+        <div id="voiceEngineHint" class="ml-muted">يُفرّغ الصوت بدقة ثم يُدقّق النص تلقائياً بمطابقته مع الإسكريبت عبر Gemini.</div>
       </div>
 
       <!-- SRT Editor & Import Card -->
@@ -530,8 +543,8 @@
           </label>
         </div>
         <div class="form-grid-2" style="margin-bottom:6px;">
-          <button id="btnProofreadOffline" class="btn btn-soft btn-full">تدقيق إملائي محلي</button>
-          <button id="btnProofreadAi" class="btn btn-primary btn-full" data-i18n="srt_proof_ai">⚡ تدقيق لغوي ذكي سريع (Smart Pool)</button>
+          <button id="btnProofreadOffline" class="btn btn-soft btn-full" style="display:none;">تدقيق إملائي محلي</button>
+          <button id="btnProofreadAi" class="btn btn-primary btn-full" data-i18n="srt_proof_ai">تدقيق لغوي بالذكاء الاصطناعي</button>
         </div>
         <button id="btnUndoProof" class="btn btn-soft" disabled>تراجع عن التدقيق الأخير</button>
         <div class="form-grid-2 jump"><button id="reviewFromProof" class="btn">مراجعة التصنيف</button><button id="batchFromProof" class="btn btn-primary">استخراج وإدراج</button></div>
@@ -556,7 +569,7 @@
           <span class="ml-brand-badge">Pro Tools</span>
         </div>
 
-        <label class="ml-label" style="display:block;margin-bottom:6px;"><input type="checkbox" id="chkSrtProgressive" checked> إظهار كل كلمة أول ما تتقال (شغّله قبل التفريغ أو أعد تقسيم السطور)</label>
+        <label class="ml-label" style="display:block;margin-bottom:6px;"><input type="checkbox" id="chkSrtProgressive" checked> إظهار كل كلمة لحظة نطقها (فعّله قبل التفريغ أو أعد تقسيم السطور)</label>
         <div class="form-grid-2">
           <div class="form-row">
             <label class="ml-label">عدد الكلمات في السطر (1–12)</label>
@@ -598,7 +611,7 @@
       <!-- Special Highlight Captions (الكابشن المميز) -->
       <div class="ml-card">
         <div class="ml-card-header">
-          <span class="ml-card-title" data-i18n="hl_title">✨ الكابشن المميز (MediaLab SRT)</span>
+          <span class="ml-card-title" data-i18n="hl_title">الكابشن المميز (MediaLab SRT)</span>
           <span id="hlCountBadge" class="ml-brand-badge">0 جملة</span>
         </div>
 
@@ -609,23 +622,23 @@
           <button type="button" class="lib-pill active" data-cat="prices" style="border-color:#10B981;">💰 أسعار</button>
           <button type="button" class="lib-pill active" data-cat="people" style="border-color:#F59E0B;">👤 شخصيات</button>
           <button type="button" class="lib-pill active" data-cat="places_brands" style="border-color:#EC4899;">📍 أماكن وعلامات</button>
-          <button type="button" class="lib-pill active" data-cat="key_concept" style="border-color:#06B6D4;">✨ عبارات مميزة</button>
+          <button type="button" class="lib-pill active" data-cat="key_concept" style="border-color:#06B6D4;">عبارات مميزة</button>
           <button type="button" class="lib-pill active" data-cat="section_heading" style="border-color:#DE3831;">📌 عناوين فقرات</button>
         </div>
 
-        <div class="form-grid-2"><button id="btnExtractHighlights" class="btn">استخراج محلي</button><button id="btnExtractHighlightsAi" class="btn">استخراج ذكي</button></div>
+        <div class="form-grid-2"><button id="btnExtractHighlights" class="btn" style="display:none;">استخراج محلي</button><button id="btnExtractHighlightsAi" class="btn">استخراج ذكي</button></div>
         <div class="outputs"><article class="output">
- <div class="route-top"><strong>الكابشن</strong><select aria-label="Track" id="numHlTrack" class="track-select"><option value="0">V1</option><option value="1" selected>V2</option><option value="2">V3</option><option value="3">V4</option><option value="4">V5</option><option value="5">V6</option><option value="6">V7</option><option value="7">V8</option><option value="8">V9</option><option value="9">V10</option><option value="10">V11</option><option value="11">V12</option></select></div>
+ <div class="route-top"><strong>الكابشن</strong><select aria-label="Track" id="numHlTrack" class="track-select"><option value="0">V1</option><option value="1">V2</option><option value="2">V3</option><option value="3" selected>V4</option><option value="4">V5</option><option value="5">V6</option><option value="6">V7</option><option value="7">V8</option><option value="8">V9</option><option value="9">V10</option><option value="10">V11</option><option value="11">V12</option></select></div>
  <canvas id="hlSample" width="480" height="270"></canvas>
- <select id="selHlMixMode"><option value="single">قالب محدد</option><option value="automix">عشوائي تحريري</option><option value="custom">عشوائي من اختياراتي</option></select>
+ <select id="selHlMixMode"><option value="single">قالب محدد</option><option value="automix">عشوائي (كل القوالب)</option><option value="custom">عشوائي من اختياراتي</option></select>
  <select id="selHighlightStyle"></select>
  <div class="route-bottom"><select id="selHlPos"><option value="center">المنتصف</option><option value="right" selected>يمين</option><option value="left">يسار</option></select>
  <label><input id="numHlDuration" aria-label="Seconds" type="number" min="0.5" max="15" step="0.5" value="2.5"><span>ث</span></label></div>
  <div id="hlCustomPoolBox" class="ml-pool-box"></div>
  </article><article class="output">
- <div class="route-top"><strong>العناوين</strong><select aria-label="Track" id="numHeadTrack" class="track-select"><option value="0">V1</option><option value="1">V2</option><option value="2" selected>V3</option><option value="3">V4</option><option value="4">V5</option><option value="5">V6</option><option value="6">V7</option><option value="7">V8</option><option value="8">V9</option><option value="9">V10</option><option value="10">V11</option><option value="11">V12</option></select></div>
+ <div class="route-top"><strong>العناوين</strong><select aria-label="Track" id="numHeadTrack" class="track-select"><option value="0">V1</option><option value="1">V2</option><option value="2">V3</option><option value="3">V4</option><option value="4" selected>V5</option><option value="5">V6</option><option value="6">V7</option><option value="7">V8</option><option value="8">V9</option><option value="9">V10</option><option value="10">V11</option><option value="11">V12</option></select></div>
  <canvas id="headSample" width="480" height="270"></canvas>
- <select id="selHeadingMixMode"><option value="single">قالب محدد</option><option value="automix">عشوائي تحريري</option><option value="custom">عشوائي من اختياراتي</option></select>
+ <select id="selHeadingMixMode"><option value="single">قالب محدد</option><option value="automix">عشوائي (كل القوالب)</option><option value="custom">عشوائي من اختياراتي</option></select>
  <select id="selHeadingStyle"></select>
  <div class="route-bottom"><select id="selHeadPos"><option value="center">المنتصف</option><option value="right" >يمين</option><option value="left">يسار</option></select>
  <label><input id="numHeadDuration" aria-label="Seconds" type="number" min="0.5" max="15" step="0.5" value="4"><span>ث</span></label></div>
@@ -720,10 +733,10 @@
         
       <div class="ml-card">
         <div class="ml-card-header">
-          <span class="ml-card-title">✨ انتقالات إبداعية (Creative Overlays)</span>
+          <span class="ml-card-title">انتقالات إبداعية (Creative Overlays)</span>
           <span class="ml-brand-badge">10 تصاميم</span>
         </div>
-        <div class="ml-muted" style="margin-bottom:8px;">انتقالات شفافة تتحط فوق التقطيعة مباشرة — بدون Handles ولا تظهر الأجزاء المقصوصة نهائياً. مرر الماوس على أي كارت للمعاينة.</div>
+        <div class="ml-muted" style="margin-bottom:8px;">انتقالات شفافة تُدرج مباشرة فوق التقطيعات دون الحاجة إلى Handles أو إظهار الأجزاء المقصوصة. مرّر المؤشر على أي قالب للمعاينة.</div>
         <div class="form-grid-2">
           <div class="form-row">
             <label class="ml-label">طريقة التطبيق</label>
@@ -736,8 +749,16 @@
           <div class="form-row">
             <label class="ml-label">نسبة التوزيع</label>
             <select id="ctCoverage">
-              <option value="1">كل التقطيعات (100%)</option>
-              <option value="0.7" selected>عشوائي 70% (دوكيمنتري)</option>
+              <option value="0.1">نسبة 10% من القصّات</option>
+              <option value="0.2">نسبة 20% من القصّات</option>
+              <option value="0.3">نسبة 30% من القصّات</option>
+              <option value="0.4">نسبة 40% من القصّات</option>
+              <option value="0.5">نسبة 50% من القصّات</option>
+              <option value="0.6">نسبة 60% من القصّات</option>
+              <option value="0.7">نسبة 70% من القصّات</option>
+              <option value="0.8">نسبة 80% من القصّات</option>
+              <option value="0.9">نسبة 90% من القصّات</option>
+              <option value="1.0" selected>نسبة 100% من القصّات</option>
             </select>
           </div>
         </div>
@@ -754,7 +775,7 @@
         </div>
         <div class="gfx-progress" style="margin:6px 0;"><div id="ctProgress"></div></div>
         <div class="form-grid-2">
-          <button id="btnCtApplyCuts" class="btn btn-primary">✨ إضافة على التقطيعات</button>
+          <button id="btnCtApplyCuts" class="btn btn-primary">إدراج على التقطيعات</button>
           <button id="btnCtRemoveAll" class="btn btn-soft">🗑 مسح كل الانتقالات</button>
         </div>
         <button id="btnCtAtPlayhead" class="btn btn-full" style="margin-top:6px;">➕ إضافة واحدة عند المؤشر</button>
@@ -764,7 +785,7 @@
     
         <div class="ml-card" id="libCustomTransWrap" style="display:none;">
           <div class="ml-card-header">
-            <span class="ml-card-title">✨ انتقالاتك المضافة</span>
+            <span class="ml-card-title">الانتقالات المضافة</span>
             <span id="libCustomTransCount" class="ml-brand-badge">0</span>
           </div>
           <div id="libCustomTransGrid" class="lib-visual-grid"></div>
@@ -843,11 +864,11 @@
       <div id="libPanePhotos" class="sub-pane">
         <div class="ml-card">
           <div class="ml-card-header">
-            <span class="ml-card-title">🖼 قوالب الصور التلقائية</span>
+            <span class="ml-card-title">قوالب عرض الصور</span>
             <span id="photoCountBadge" class="ml-brand-badge">0 / 1 صور</span>
           </div>
           <div class="ml-muted" style="margin-bottom:8px;">
-            اختار عدد الصور (من 1 لـ 6)، حمّلها من جهازك أو اعمل <b>Ctrl+V</b> (لصق مباشر) — الإضافة بتظبط المقاسات تلقائياً!
+            اختر عدد الصور (من 1 إلى 6)، ثم أضفها من جهازك أو الصقها عبر <b>Ctrl+V</b> لضبط المقاسات تلقائياً.
           </div>
 
           <div class="form-row">
@@ -910,7 +931,7 @@
 
         <div class="ml-card">
           <div class="ml-card-header">
-            <span class="ml-card-title">✨ اختر شكل القالب (9 تصاميم)</span>
+            <span class="ml-card-title">اختر تصميم القالب (9 تصاميم)</span>
             <span id="photoTplSelectedBadge" class="ml-brand-badge">#1 إطار سينمائي</span>
           </div>
           <div id="photoTplGrid" class="photo-tpl-grid"></div>
@@ -1012,7 +1033,7 @@
     <section id="tab-media" class="tab-pane">
       <div class="ml-card" style="padding:8px;">
         <div class="sub-tabs" id="mediaSubTabs">
-          <button type="button" class="sub-tab-btn active" data-sub="mediaPastePane">📋 لصق سريع (Paste)</button>
+          <button type="button" class="sub-tab-btn active" data-sub="mediaPastePane">لصق مباشر (Paste)</button>
           <button type="button" class="sub-tab-btn" data-sub="mediaStockPane">🌐 مكتبة ستوك (Stock)</button>
         </div>
       </div>
@@ -1039,7 +1060,7 @@
       <!-- External Stock Sites Bridge (Hidden until unlocked) -->
       <div class="ml-card" id="cardExtStockBridge" style="display:none;">
         <div class="ml-card-header">
-          <span class="ml-card-title">🌉 جسر مواقع الفوتج والمراقب التلقائي (Motion Array / Artlist)</span>
+          <span class="ml-card-title">استيراد الوسائط التلقائي (Motion Array / Artlist)</span>
           <span id="watchBridgeBadge" class="ml-brand-badge">⚪ متوقف</span>
         </div>
 
@@ -1054,7 +1075,7 @@
           <button type="button" class="btn ext-stock-btn" data-site="envato">⚡ Envato Elements ↗</button>
           <button type="button" class="btn ext-stock-btn" data-site="mixkit">🆓 Mixkit ↗</button>
           <button type="button" class="btn ext-stock-btn" data-site="storyblocks">🎞 Storyblocks ↗</button>
-          <button type="button" class="btn ext-stock-btn" data-site="freepik">✨ Freepik Video ↗</button>
+          <button type="button" class="btn ext-stock-btn" data-site="freepik">Freepik Video ↗</button>
         </div>
 
         <div class="form-row">
@@ -1086,15 +1107,15 @@
           </div>
         </div>
 
-        <button type="button" id="btnToggleDownloadBridge" class="btn btn-primary btn-full" style="margin-top:4px;">🟢 تشغيل مراقبة التحميلات التلقائية (Auto-Import)</button>
-        <div class="ml-muted" style="margin-top:4px;">شغّل المراقبة ثم اضغط Download في Motion Array أو Artlist — أول ما الفيديو أو ملف الـ ZIP يخلص تحميل، بيتنقل لفولدر البروجيكت ويدخل بريمير تلقائياً.</div>
+        <button type="button" id="btnToggleDownloadBridge" class="btn btn-primary btn-full" style="margin-top:4px;">تشغيل الاستيراد التلقائي للتحميلات (Auto-Import)</button>
+        <div class="ml-muted" style="margin-top:4px;">فعّل المراقبة ثم حمّل الملفات من Motion Array أو Artlist ليتم نقلها وإدراجها تلقائياً داخل المشروع.</div>
 
         <div id="watchBridgeLog" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;max-height:130px;overflow-y:auto;"></div>
       </div>
 
       <div class="ml-card">
         <div class="ml-card-header">
-          <span class="ml-card-title" data-i18n="stock_title">Royalty-Free Library</span>
+          <span class="ml-card-title" data-i18n="stock_title">مكتبة الوسائط</span>
           <select id="selStockType" style="width:auto;padding:4px 6px;">
             <option value="videos" selected>Videos (Pexels)</option>
             <option value="photos">Photos (Pexels)</option>
@@ -1102,6 +1123,7 @@
             <option value="sfx">SFX (Freesound)</option>
             <option value="pix_videos">Videos (Pixabay)</option>
             <option value="pix_photos">Photos (Pixabay)</option>
+            <option value="web_photos">Web Photo</option>
           </select>
         </div>
         <div style="display:flex;gap:6px;">
@@ -1142,16 +1164,16 @@
         </div>
 
         <div id="apiKeysSecretSection" style="display:none;border:1px dashed var(--border-color);border-radius:10px;padding:10px;margin:6px 0;background:var(--bg-toolbar);">
-          <div style="font-size:11px;font-weight:700;color:var(--em);margin-bottom:8px;">🔐 إدارة وفحص مفاتيح API</div>
+          <div style="font-size:11px;font-weight:700;color:var(--em);margin-bottom:8px;">إدارة مفاتيح API</div>
         <div class="form-row">
-          <label class="ml-label">Google Gemini API Keys (Smart Key Pool — مفتاح في كل سطر)</label>
-          <textarea id="keyGemini" rows="3" placeholder="AIzaSy... (تقدر تحط أكتر من مفتاح، كل مفتاح في سطر للتبديل التلقائي عند 429)" style="font-family:monospace;font-size:11px;"></textarea>
+          <label class="ml-label">مفاتيح Google Gemini API (مفتاح في كل سطر)</label>
+          <textarea id="keyGemini" rows="3" placeholder="AIzaSy... (يمكن إدخال أكثر من مفتاح، كل مفتاح في سطر)" style="font-family:monospace;font-size:11px;"></textarea>
           <div class="api-link-row"><a class="api-key-link" data-url="https://aistudio.google.com/apikey" data-i18n="get_key_gemini">Get Gemini API Key ↗</a></div>
         </div>
         <div class="form-row">
-          <label class="ml-label">Groq API Keys (مجاني وسريع — نص + تفريغ صوت، مفتاح في كل سطر)</label>
-          <textarea id="keyGroq" rows="2" placeholder="gsk_... (تقدر تحط أكتر من مفتاح، كل مفتاح في سطر)" style="font-family:monospace;font-size:11px;"></textarea>
-          <div class="api-link-row"><a class="api-key-link" data-url="https://console.groq.com/keys">إنشاء مفتاح Groq مجاني ↗</a></div>
+          <label class="ml-label">مفاتيح Groq API (مفتاح في كل سطر)</label>
+          <textarea id="keyGroq" rows="2" placeholder="gsk_... (يمكن إدخال أكثر من مفتاح، كل مفتاح في سطر)" style="font-family:monospace;font-size:11px;"></textarea>
+          <div class="api-link-row"><a class="api-key-link" data-url="https://console.groq.com/keys">إنشاء مفتاح Groq ↗</a></div>
         </div>
         <div class="form-grid-2">
           <div class="form-row">
@@ -1166,34 +1188,34 @@
           </div>
         </div>
         <div class="form-row">
-          <label class="ml-label">OpenRouter API Key (اختياري — بديل احتياطي)</label>
+          <label class="ml-label">مفتاح OpenRouter API (اختياري)</label>
           <input type="password" id="keyOtherAi" placeholder="sk-or-v1-..." />
           <div class="api-link-row"><a class="api-key-link" data-url="https://openrouter.ai/keys">OpenRouter Key ↗</a></div>
         </div>
         <div class="form-row" style="margin-top:4px;">
-          <button type="button" id="btnTestAllApiKeys" class="btn btn-soft btn-full" style="font-size:11px;">🔍 فحص حالة كل المفاتيح (صالح / الليمت خلص / غير صالح)</button>
+          <button type="button" id="btnTestAllApiKeys" class="btn btn-soft btn-full" style="font-size:11px;">فحص حالة جميع المفاتيح</button>
           <div id="apiKeysTestResult" class="ml-muted" style="margin-top:5px;font-size:11px;white-space:pre-line;"></div>
         </div>
         <div class="form-grid-2">
           <div class="form-row">
-            <label class="ml-label">Pexels API Key (Free)</label>
+            <label class="ml-label">Pexels API Key</label>
             <input type="password" id="keyPexels" placeholder="Pexels key..." />
             <div class="api-link-row"><a class="api-key-link" data-url="https://www.pexels.com/api/new/" data-i18n="get_key_pexels">Get Pexels Key ↗</a></div>
           </div>
           <div class="form-row">
-            <label class="ml-label">GIPHY API Key (Free)</label>
+            <label class="ml-label">GIPHY API Key</label>
             <input type="password" id="keyGiphy" placeholder="GIPHY key..." />
             <div class="api-link-row"><a class="api-key-link" data-url="https://developers.giphy.com/dashboard/" data-i18n="get_key_giphy">Get GIPHY Key ↗</a></div>
           </div>
         </div>
         <div class="form-grid-2">
           <div class="form-row">
-            <label class="ml-label">Freesound API Key (Free)</label>
+            <label class="ml-label">Freesound API Key</label>
             <input type="password" id="keyFreesound" placeholder="Freesound key..." />
             <div class="api-link-row"><a class="api-key-link" data-url="https://freesound.org/apiv2/apply/" data-i18n="get_key_freesound">Get Freesound Key ↗</a></div>
           </div>
           <div class="form-row">
-            <label class="ml-label">Pixabay API Key (Free)</label>
+            <label class="ml-label">Pixabay API Key</label>
             <input type="password" id="keyPixabay" placeholder="Pixabay key..." />
             <div class="api-link-row"><a class="api-key-link" data-url="https://pixabay.com/api/docs/" data-i18n="get_key_pixabay">Get Pixabay Key ↗</a></div>
           </div>
@@ -1214,7 +1236,7 @@
   </div>
 
   <div id="toast" class="ml-toast"></div>
-  <script src="./api-config.js"></script>
+  <script src="./api-config.js?v=1.0.19"></script>
   <script src="./timing.js"></script>
   <script src="./graphics-engine.js"></script>
   <script src="./transitions-engine.js"></script>
@@ -1222,6 +1244,6 @@
   <script src="./editorial.js"></script>
   <script src="./language.js"></script>
   <script src="./workspace.js"></script>
-  <script src="./app.js?v=1.0.7"></script>
+  <script src="./app.js?v=1.0.19"></script>
 </body>
 </html>

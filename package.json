@@ -1,6 +1,6 @@
 {
   "name": "medialab-premiere-ai-studio",
-  "version": "1.0.7",
+  "version": "1.0.19",
   "description": "MediaLab AI Studio — Smart Installer, Mobile MCP Tunnel & Auto-Updater for Adobe Premiere Pro",
   "main": "desktop-app/main.js",
   "author": "MediaLab Publishing",
@@ -98,6 +98,11 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "runAfterFinish": true
-    }
+    },
+    "compression": "maximum",
+    "electronLanguages": [
+      "en-US",
+      "ar"
+    ]
   }
 }

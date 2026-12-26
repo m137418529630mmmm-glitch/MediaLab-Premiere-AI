@@ -1147,7 +1147,7 @@
     var R = Math.min(nm.w / 2 + 90 * u, g.W * 0.26) * p * 1.1;
     if (R > 1) {
       c.save(); c.beginPath(); c.arc(cx, cy, R, 0, TWO_PI); c.clip();
-      c.globalAlpha = 0.88 * p; c.fillStyle = P.c2; c.fillRect(0, 0, g.W, g.H); c.restore();
+      c.restore();
       c.save(); c.beginPath(); c.arc(cx, cy, R, 0, TWO_PI); c.clip(); g.textC(nm, cy, { a: 1, color: "#FFFFFF", shadow: false }); c.restore();
       c.save(); c.globalAlpha = p; c.strokeStyle = P.c1; c.lineWidth = 6 * u; c.beginPath(); c.arc(cx, cy, R, 0, TWO_PI); c.stroke(); c.restore();
     }
@@ -1500,6 +1500,8 @@
 
     var g = new G(targetCanvas, params, { t: t, D: tm.D, I: tm.I, O: tm.O });
     if (style.kind === "lower") g.u *= 1.25;
+    var _uScale = Math.max(0.4, Math.min(1.5, (Number(params && params.scale) || 100) / 100));
+    if (_uScale !== 1) g.u *= _uScale;
     style.fn(g, style.v);
 
     if (needsReposition && targetCanvas !== canvas) {

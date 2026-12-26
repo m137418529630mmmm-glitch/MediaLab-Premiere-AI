@@ -504,7 +504,7 @@ window.panelTerms={
   "Insert on Video Track (1 = V2)"
  ],
  "Royalty-Free Library": [
-  "مكتبة الوسائط بدون حقوق",
+  "مكتبة الوسائط",
   "Royalty-Free Library"
  ],
  "Search": [
@@ -531,33 +531,33 @@ window.panelTerms={
   "مفتاح OpenRouter ↗",
   "OpenRouter Key ↗"
  ],
- "Pexels API Key (Free)": [
-  "مفتاح Pexels API (مجاني)",
-  "Pexels API Key (Free)"
+ "Pexels API Key": [
+  "مفتاح Pexels API",
+  "Pexels API Key"
  ],
  "Get Pexels Key ↗": [
   "احصل على مفتاح Pexels ↗",
   "Get Pexels Key ↗"
  ],
- "GIPHY API Key (Free)": [
-  "مفتاح GIPHY API (مجاني)",
-  "GIPHY API Key (Free)"
+ "GIPHY API Key": [
+  "مفتاح GIPHY API",
+  "GIPHY API Key"
  ],
  "Get GIPHY Key ↗": [
   "احصل على مفتاح GIPHY ↗",
   "Get GIPHY Key ↗"
  ],
- "Freesound API Key (Free)": [
-  "مفتاح Freesound API (مجاني)",
-  "Freesound API Key (Free)"
+ "Freesound API Key": [
+  "مفتاح Freesound API",
+  "Freesound API Key"
  ],
  "Get Freesound Key ↗": [
   "احصل على مفتاح Freesound ↗",
   "Get Freesound Key ↗"
  ],
- "Pixabay API Key (Free)": [
-  "مفتاح Pixabay API (مجاني)",
-  "Pixabay API Key (Free)"
+ "Pixabay API Key": [
+  "مفتاح Pixabay API",
+  "Pixabay API Key"
  ],
  "Get Pixabay Key ↗": [
   "احصل على مفتاح Pixabay ↗",
@@ -575,8 +575,8 @@ window.panelTerms={
   "الجسر المحلي على المنفذ 47890",
   "Local MCP Bridge on port 47890"
  ],
- "فحص التحديثات (v1.0.7)": [
-  "فحص التحديثات (v1.0.7)",
+ "فحص التحديثات (v1.0.19)": [
+  "فحص التحديثات (v1.0.19)",
   "Check for updates"
  ],
  "Refresh Premiere Project Info": [
@@ -587,9 +587,9 @@ window.panelTerms={
   "الإعدادات",
   "Settings"
  ],
- "بحث سريع": [
-  "بحث سريع",
-  "Find a tool"
+ "بحث في الأدوات": [
+  "بحث في الأدوات",
+  "Search tools"
  ],
  "🚀 تشغيل نفق الموبايل (Gemini)": [
   "تشغيل نفق الموبايل (Gemini)",
@@ -607,9 +607,9 @@ window.panelTerms={
   "والصق رابط HTTPS في تطبيقات Gemini المتصلة.",
   "and paste the HTTPS URL in Gemini Connected Apps."
  ],
- "Groq (Free & Fast)": [
+ "Groq": [
   "Groq",
-  "Groq (Free & Fast)"
+  "Groq"
  ],
  "e.g. Duplicate sequence, cut silences, and add a smooth zoom...": [
   "مثلاً، انسخ السيكوانس واقصص السكتات وأضف زوم ناعم",
@@ -947,7 +947,7 @@ window.panelTerms={
   "Whisper Base · محلي",
   "Whisper Base · local"
  ],
- "⚡ Groq Whisper Large v3 Turbo (سريع جداً — بمفتاح Groq)": [
+ "Groq Whisper Large v3": [
   "Groq Whisper · يحتاج مفتاحًا",
   "Groq Whisper Large v3 Turbo · API key required"
  ],
@@ -971,9 +971,9 @@ window.panelTerms={
   "تفريغ الصوت",
   "Transcribe"
  ],
- "يفرّغ الصوت محلياً بـ Whisper Tiny (مفتوح المصدر بدون Gemini) ثم يصحّح الكلمات تلقائياً من الاسكريبت الأصلي.": [
-  "يفرّغ الصوت محلياً بـ Whisper Tiny (مفتوح المصدر بدون Gemini) ثم يصحّح الكلمات تلقائياً من الاسكريبت الأصلي.",
-  "Local speech recognition. Initial model download requires a connection."
+ "يُفرّغ الصوت بدقة ثم يُدقّق النص تلقائياً بمطابقته مع الإسكريبت عبر Gemini.": [
+  "يُفرّغ الصوت بدقة ثم يُدقّق النص تلقائياً بمطابقته مع الإسكريبت عبر Gemini.",
+  "Transcribes audio accurately, then automatically proofreads against your script via Gemini."
  ],
  "0 cues": [
   "٠ سطر",
@@ -1007,9 +1007,9 @@ window.panelTerms={
   "تدقيق محلي",
   "Local proofread"
  ],
- "⚡ تدقيق لغوي ذكي سريع (Smart Pool)": [
-  "تدقيق سحابي",
-  "Cloud proofread"
+ "تدقيق لغوي بالذكاء الاصطناعي": [
+  "تدقيق لغوي بالذكاء الاصطناعي",
+  "AI Proofread"
  ],
  "تراجع عن التدقيق الأخير": [
   "تراجع عن التدقيق",
@@ -1035,9 +1035,9 @@ window.panelTerms={
   "التوقيت والتصدير",
   "Timing and export"
  ],
- "إظهار كل كلمة أول ما تتقال (شغّله قبل التفريغ أو أعد تقسيم السطور)": [
-  "إظهار كل كلمة عند نطقها",
-  "Reveal words as spoken"
+ "إظهار كل كلمة لحظة نطقها (فعّله قبل التفريغ أو أعد تقسيم السطور)": [
+  "إظهار كل كلمة لحظة نطقها (فعّله قبل التفريغ أو أعد تقسيم السطور)",
+  "Reveal each word as spoken (enable before transcribing or regroup)"
  ],
  "عدد الكلمات في السطر (1–12)": [
   "كلمات في السطر",
@@ -1187,9 +1187,9 @@ window.panelTerms={
   "10 تصاميم",
   "10 styles"
  ],
- "انتقالات شفافة تتحط فوق التقطيعة مباشرة — بدون Handles ولا تظهر الأجزاء المقصوصة نهائياً. مرر الماوس على أي كارت للمعاينة.": [
-  "انتقالات شفافة تتحط فوق التقطيعة مباشرة — بدون Handles ولا تظهر الأجزاء المقصوصة نهائياً. مرر الماوس على أي كارت للمعاينة.",
-  "Transparent overlays cover the edit. Hover to preview."
+ "انتقالات شفافة تُدرج مباشرة فوق التقطيعات دون الحاجة إلى Handles أو إظهار الأجزاء المقصوصة. مرّر المؤشر على أي قالب للمعاينة.": [
+  "انتقالات شفافة تُدرج مباشرة فوق التقطيعات دون الحاجة إلى Handles أو إظهار الأجزاء المقصوصة. مرّر المؤشر على أي قالب للمعاينة.",
+  "Transparent overlay transitions placed directly over cuts with no handles needed. Hover any card to preview."
  ],
  "1280x720 (أسرع)": [
   "1280x720 (أسرع)",
@@ -1223,13 +1223,13 @@ window.panelTerms={
   "0 / 1 صور",
   "0 / 1 photos"
  ],
- "اختار عدد الصور (من 1 لـ 6)، حمّلها من جهازك أو اعمل": [
-  "اختر من صورة إلى ٦ صور أو استخدم",
-  "Choose 1–6 photos or press"
+ "اختر عدد الصور (من 1 إلى 6)، ثم أضفها من جهازك أو الصقها عبر": [
+  "اختر عدد الصور (من 1 إلى 6)، ثم أضفها من جهازك أو الصقها عبر",
+  "Choose photo count (1 to 6), upload from your PC, or paste with"
  ],
- "(لصق مباشر) — الإضافة بتظبط المقاسات تلقائياً!": [
-  "للصق المباشر.",
-  "to paste."
+ "لضبط المقاسات تلقائياً.": [
+  "لضبط المقاسات تلقائياً.",
+  "to auto-fit layouts."
  ],
  "قوالب صورة واحدة": [
   "قوالب صورة واحدة",
@@ -1319,9 +1319,9 @@ window.panelTerms={
   "ابحث داخل هذا القسم...",
   "Search this collection"
  ],
- "📋 لصق سريع (Paste)": [
-  "لصق سريع (Paste)",
-  "Paste"
+ "لصق مباشر (Paste)": [
+  "لصق مباشر (Paste)",
+  "Direct Paste"
  ],
  "🌐 مكتبة ستوك (Stock)": [
   "مكتبة ستوك (Stock)",
@@ -1371,9 +1371,9 @@ window.panelTerms={
   "تشغيل المراقبة",
   "Start watching downloads"
  ],
- "شغّل المراقبة ثم اضغط Download في Motion Array أو Artlist — أول ما الفيديو أو ملف الـ ZIP يخلص تحميل، بيتنقل لفولدر البروجيكت ويدخل بريمير تلقائياً.": [
-  "سيتم استيراد الملفات الجديدة من المجلد المحدد تلقائيًا.",
-  "New downloads in this folder will be imported automatically."
+ "فعّل المراقبة ثم حمّل الملفات من Motion Array أو Artlist ليتم نقلها وإدراجها تلقائياً داخل المشروع.": [
+  "فعّل المراقبة ثم حمّل الملفات من Motion Array أو Artlist ليتم نقلها وإدراجها تلقائياً داخل المشروع.",
+  "Enable monitoring, then download from Motion Array or Artlist to auto-import files into your project."
  ],
  "Videos (Pexels)": [
   "فيديو Pexels",
@@ -1427,20 +1427,20 @@ window.panelTerms={
   "مفاتيح Gemini",
   "Gemini API keys · one per line"
  ],
- "AIzaSy... (تقدر تحط أكتر من مفتاح، كل مفتاح في سطر للتبديل التلقائي عند 429)": [
-  "مفتاح في كل سطر",
-  "One Gemini key per line"
+ "AIzaSy... (يمكن إدخال أكثر من مفتاح، كل مفتاح في سطر)": [
+  "AIzaSy... (يمكن إدخال أكثر من مفتاح، كل مفتاح في سطر)",
+  "AIzaSy... (enter one or more keys, one per line)"
  ],
- "Groq API Keys (مجاني وسريع — نص + تفريغ صوت، مفتاح في كل سطر)": [
+ "مفاتيح Groq API (مفتاح في كل سطر)": [
   "مفاتيح Groq",
   "Groq API keys · one per line"
  ],
- "gsk_... (تقدر تحط أكتر من مفتاح، كل مفتاح في سطر)": [
-  "مفتاح في كل سطر",
-  "One Groq key per line"
+ "gsk_... (يمكن إدخال أكثر من مفتاح، كل مفتاح في سطر)": [
+  "gsk_... (يمكن إدخال أكثر من مفتاح، كل مفتاح في سطر)",
+  "gsk_... (enter one or more keys, one per line)"
  ],
- "إنشاء مفتاح Groq مجاني ↗": [
-  "إنشاء مفتاح Groq مجاني ↗",
+ "إنشاء مفتاح Groq ↗": [
+  "إنشاء مفتاح Groq ↗",
   "Get Groq key"
  ],
  "DeepSeek API Key": [
@@ -1482,5 +1482,193 @@ window.panelTerms={
  "Pixabay key...": [
   "Pixabay",
   "Pixabay key..."
+ ],
+ "تشغيل الاتصال السحابي (Gemini MCP)": [
+  "تشغيل الاتصال السحابي (Gemini MCP)",
+  "Start Cloud Tunnel (Gemini MCP)"
+ ],
+ "نسبة 10% من القصّات": [
+  "نسبة 10% من القصّات",
+  "10% of cuts"
+ ],
+ "نسبة 20% من القصّات": [
+  "نسبة 20% من القصّات",
+  "20% of cuts"
+ ],
+ "نسبة 30% من القصّات": [
+  "نسبة 30% من القصّات",
+  "30% of cuts"
+ ],
+ "نسبة 40% من القصّات": [
+  "نسبة 40% من القصّات",
+  "40% of cuts"
+ ],
+ "نسبة 50% من القصّات": [
+  "نسبة 50% من القصّات",
+  "50% of cuts"
+ ],
+ "نسبة 60% من القصّات": [
+  "نسبة 60% من القصّات",
+  "60% of cuts"
+ ],
+ "نسبة 70% من القصّات": [
+  "نسبة 70% من القصّات",
+  "70% of cuts"
+ ],
+ "نسبة 80% من القصّات": [
+  "نسبة 80% من القصّات",
+  "80% of cuts"
+ ],
+ "نسبة 90% من القصّات": [
+  "نسبة 90% من القصّات",
+  "90% of cuts"
+ ],
+ "نسبة 100% من القصّات": [
+  "نسبة 100% من القصّات",
+  "100% of cuts"
+ ],
+ "الزووم التفاعلي عند المؤشر (Smart Zoom)": [
+  "الزووم التفاعلي عند المؤشر (Smart Zoom)",
+  "Interactive Smart Zoom at Playhead"
+ ],
+ "حركة سريعة (Fast)": [
+  "حركة سريعة (Fast)",
+  "Fast"
+ ],
+ "حجم العنوان / القالب": [
+  "حجم العنوان / القالب",
+  "Title / Template Scale"
+ ],
+ "➖ تصغير": [
+  "➖ تصغير",
+  "➖ Shrink"
+ ],
+ "تطبيق على التايملاين": [
+  "تطبيق على التايملاين",
+  "Apply to Timeline"
+ ],
+ "➕ تكبير": [
+  "➕ تكبير",
+  "➕ Enlarge"
+ ],
+ "تصغير الكليب المحدد مباشرة على التايملاين": [
+  "تصغير الكليب المحدد مباشرة على التايملاين",
+  "Shrink selected clip directly on timeline"
+ ],
+ "تطبيق الحجم على الكليب المحدد في التايملاين": [
+  "تطبيق الحجم على الكليب المحدد في التايملاين",
+  "Apply scale to selected timeline clip"
+ ],
+ "تكبير الكليب المحدد مباشرة على التايملاين": [
+  "تكبير الكليب المحدد مباشرة على التايملاين",
+  "Enlarge selected clip directly on timeline"
+ ],
+ "إدراج مباشر في التايملاين عند اختيار القالب": [
+  "إدراج مباشر في التايملاين عند اختيار القالب",
+  "Insert directly to timeline when clicking a template"
+ ],
+ "تطبيق القالب المختار على الكابشن المميز": [
+  "تطبيق القالب المختار على الكابشن المميز",
+  "Apply Selected Template to Highlights"
+ ],
+ "🎙 تفريغ الصوت لـ SRT": [
+  "🎙 تفريغ الصوت لـ SRT",
+  "🎙 Voice to SRT Transcription"
+ ],
+ "Whisper (محلي)": [
+  "Whisper (محلي)",
+  "Whisper (Local)"
+ ],
+ "Whisper Tiny (محلي)": [
+  "Whisper Tiny (محلي)",
+  "Whisper Tiny (Local)"
+ ],
+ "Whisper Base (محلي)": [
+  "Whisper Base (محلي)",
+  "Whisper Base (Local)"
+ ],
+ "تدقيق لغوي تلقائي بعد التفريغ (Gemini)": [
+  "تدقيق لغوي تلقائي بعد التفريغ (Gemini)",
+  "Auto-proofread against script after transcription (Gemini)"
+ ],
+ "جاري التفريغ...": [
+  "جاري التفريغ...",
+  "Transcribing..."
+ ],
+ "الكابشن المميز (MediaLab SRT)": [
+  "الكابشن المميز (MediaLab SRT)",
+  "Highlights & Captions (MediaLab SRT)"
+ ],
+ "عبارات مميزة": [
+  "عبارات مميزة",
+  "Key Phrases"
+ ],
+ "عشوائي (كل القوالب)": [
+  "عشوائي (كل القوالب)",
+  "Random (All Templates)"
+ ],
+ "حجم العناوين": [
+  "حجم العناوين",
+  "Headings Scale"
+ ],
+ "حجم الكابشن المميز": [
+  "حجم الكابشن المميز",
+  "Captions Scale"
+ ],
+ "انتقالات إبداعية (Creative Overlays)": [
+  "انتقالات إبداعية (Creative Overlays)",
+  "Creative Transitions (Overlays)"
+ ],
+ "إدراج على التقطيعات": [
+  "إدراج على التقطيعات",
+  "Apply to Cuts"
+ ],
+ "الانتقالات المضافة": [
+  "الانتقالات المضافة",
+  "Custom Transitions"
+ ],
+ "قوالب عرض الصور": [
+  "قوالب عرض الصور",
+  "Photo Layout Templates"
+ ],
+ "اختر تصميم القالب (9 تصاميم)": [
+  "اختر تصميم القالب (9 تصاميم)",
+  "Choose Template Style (9 Designs)"
+ ],
+ "استيراد الوسائط التلقائي (Motion Array / Artlist)": [
+  "استيراد الوسائط التلقائي (Motion Array / Artlist)",
+  "Auto-Import Media Bridge (Motion Array / Artlist)"
+ ],
+ "تشغيل الاستيراد التلقائي للتحميلات (Auto-Import)": [
+  "تشغيل الاستيراد التلقائي للتحميلات (Auto-Import)",
+  "Start Download Auto-Import"
+ ],
+ "مكتبة الوسائط": [
+  "مكتبة الوسائط",
+  "Media Library"
+ ],
+ "إدارة مفاتيح API": [
+  "إدارة مفاتيح API",
+  "API Keys Management"
+ ],
+ "مفاتيح Google Gemini API (مفتاح في كل سطر)": [
+  "مفاتيح Google Gemini API (مفتاح في كل سطر)",
+  "Google Gemini API Keys (one per line)"
+ ],
+ "مفتاح OpenRouter API (اختياري)": [
+  "مفتاح OpenRouter API (اختياري)",
+  "OpenRouter API Key (Optional)"
+ ],
+ "فحص حالة جميع المفاتيح": [
+  "فحص حالة جميع المفاتيح",
+  "Test All API Keys"
+ ],
+ "22 styles": [
+  "22 قالباً",
+  "22 styles"
+ ],
+ "Web Photo": [
+  "صور الويب",
+  "Web Photo"
  ]
 };

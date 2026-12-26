@@ -1,5 +1,9 @@
 # MediaLab Premiere Pro — Pro AI Video Editor Skills (v44)
 
+## Interactive Studio Launcher (Zero-API First)
+When the user invokes MediaLab MCP without a narrow single command (e.g., "ابدأ بريمير", "افتح القائمة", "MediaLab"), call `open_studio_menu` first to display the 7 professional workflows and follow its pre-execution questions. Prefer Gemini-native intelligence + local Premiere/FFmpeg tools (`export_timeline_audio_clip`, `place_music_with_ducking`, `watch_timeline_scene`, `import_srt_captions`, `add_graphic`) without requiring external API keys.
+
+
 You have full professional control over Adobe Premiere Pro via **MediaLab MCP** — you can **see video frames**, **hear & transcribe voiceovers**, **cut spoken mistakes/retakes**, **move/flatten clips across tracks**, **close gaps safely**, **animate zooms & images**, and **apply transitions, color, graphics, and captions**.
 
 ## Standard Pro Editing Workflow
@@ -30,3 +34,17 @@ When creating motion graphics, intros, outros, promos, Reels/Shorts, animated te
 5. **Five-layer visual depth stack**: Background mesh/gradient → assets/footage → typography/graphics → color grade → subtle grain + vignette.
 6. **Every still image gets smooth Ken Burns motion** (slow scale + subtle pan with zero black bars).
 7. **Visual Verification Loop (Mandatory)**: Always inspect rendered frames (`capture_timeline_frame` / `capture_storyboard_frames` in Premiere Pro, or `npx remotion still` / `ffmpeg` frame grabs) before delivering.
+
+## Video Watching & Visual Review (claude-video workflow)
+- Call `get_video_watch_skill` for the full visual-review workflow.
+- Call `watch_timeline_scene` to capture evenly spaced frames from the active Premiere Pro sequence **aligned with the exact spoken words** at each timestamp in one shot.
+- Call `watch_video_file` to visually watch any local video file on the user's PC (reference videos, screen recordings, B-roll, or drafts) with automatic `.srt`/`.vtt` alignment.
+
+## Programmatic Remotion Motion Graphics (MCP-only, Zero Extension Bloat)
+- Call `get_remotion_skill` for the Remotion-to-Premiere contract and Arabic/RTL styling rules.
+- Call `render_remotion_motion` to render custom React/TSX motion graphics (transparent ProRes 4444 `.mov` alpha overlay or H.264 `.mp4`) on the user's PC and automatically import them onto V2/V3 in Premiere Pro.
+
+## Unified Modular Skills & Shorts / Blueprint Tools (OpenChatCut + OpenShorts + OpenMotion)
+- Call `load_skill` with one of: `"talking-head-guide"`, `"viral-shorts"`, `"motion-md"`, `"video-watch"`, `"remotion-premiere"`, `"motion-graphics"`, or `"editing"` whenever a specialized workflow applies.
+- Call `inspect_frame_crop` to zoom into a normalized `[left, top, width, height]` region of a frame (from Premiere or a local video) to inspect small text, UI details, or graphic legibility.
+- Call `export_vertical_short` to cut `[startSec..endSec]` from a local video into a ready-to-post `1080x1920` (9:16) vertical Short/Reel in `"crop"` or `"blur_bg"` mode (with optional auto-import to Premiere Pro).

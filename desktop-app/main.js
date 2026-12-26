@@ -156,6 +156,33 @@ function panelVersion(directory,strict=false){
   }catch(_){return "";}
 }
 function newer(a,b){return a.localeCompare(b,"en",{numeric:true})>0;}
+
+function ensureMcpFolders(extDir) {
+  const mcpRoot = path.join(extDir, "MCP");
+  const inputDir = path.join(mcpRoot, "input");
+  const outputDir = path.join(mcpRoot, "output");
+  fs.mkdirSync(inputDir, { recursive: true });
+  fs.mkdirSync(outputDir, { recursive: true });
+  const readme = path.join(mcpRoot, "README.txt");
+  if (!fs.existsSync(readme)) {
+    fs.writeFileSync(readme, [
+      "MediaLab AI Studio — مجلد ملفات MCP (input / output)",
+      "====================================================",
+      "",
+      "1) مجلد input  ← ضع هنا أي ملف تريد إرساله إلى MCP وإدراجه في بريمير:",
+      "   - ملفات الموسيقى التي يولّدها لك Gemini",
+      "   - فيديوهات مرجعية لتحليلها أو صور/فيديوهات لإدراجها على التايملاين",
+      "",
+      "2) مجلد output ← تجد هنا كل الملفات التي يستخرجها لك MCP:",
+      "   - ملف الصوت الخفيف (MP3) لرفعه في شات Gemini للتفريغ والـ SRT",
+      "   - مقاطع Reels / Shorts العمودية (9:16)",
+      "   - مشاهد الموشن جرافيك الشفافة (Remotion)",
+      ""
+    ].join("\r\n"), "utf8");
+  }
+  return { mcpRoot, inputDir, outputDir };
+}
+
 function deployPanel(p,source,expected=app.getVersion()) {
   const stage = fs.mkdtempSync(path.join(p.bridgeDataDir,"stage-"));
   const backup = path.join(p.bridgeDataDir,"backup-" + Date.now());
@@ -171,6 +198,9 @@ function deployPanel(p,source,expected=app.getVersion()) {
     }
     fs.writeFileSync(path.join(stage,"mcp-path.txt"),p.serverMjs,"utf8");
     if(app.isPackaged)fs.writeFileSync(path.join(stage,"app-exe-path.txt"),process.execPath,"utf8");
+    const oldMcp = path.join(p.extensionDest, "MCP");
+    if (fs.existsSync(oldMcp)) copyDirRecursive(oldMcp, path.join(stage, "MCP"));
+    ensureMcpFolders(stage);
     const oldConfig = path.join(p.extensionDest,"client","api-config.js");
     const config = path.join(stage,"client","api-config.js");
     if (fs.existsSync(oldConfig) && !/:\s*"[^"]+"/.test(fs.readFileSync(config,"utf8"))) fs.copyFileSync(oldConfig,config);
@@ -270,7 +300,15 @@ function stopTunnelProcesses() {
   if (mcpProc) { try { mcpProc.kill(); } catch (_) {} mcpProc = null; }
 }
 
+function cleanupLegacyRuntimes() {
+  try {
+    const oldFfprobe = path.join(getPrivateRuntimeDir(), "ffmpeg", "ffprobe.exe");
+    if (fs.existsSync(oldFfprobe)) fs.unlinkSync(oldFfprobe);
+  } catch (_) {}
+}
+
 app.whenReady().then(() => {
+  cleanupLegacyRuntimes();
   createWindow();
   setupAutoUpdater();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
@@ -470,6 +508,7 @@ ipcMain.handle("open-folder", async (_evt, kind) => {
   const p = await resolveSmartTools();
   let target = p.extensionDest;
   if (kind === "config") { target = p.configOutDir; fs.mkdirSync(target, { recursive: true }); }
+  if (kind === "mcp") { target = ensureMcpFolders(p.extensionDest).mcpRoot; }
   await shell.openPath(target);
   return { ok: true, target };
 });
