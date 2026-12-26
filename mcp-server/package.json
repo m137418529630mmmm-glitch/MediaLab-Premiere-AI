@@ -1,6 +1,6 @@
 {
   "name": "medialab-premiere-mcp",
-  "version": "1.0.22",
+  "version": "1.0.23",
   "type": "module",
   "description": "MediaLab AI Studio MCP Server for Adobe Premiere Pro 2024 (Antigravity + Mobile Gemini)",
   "scripts": {

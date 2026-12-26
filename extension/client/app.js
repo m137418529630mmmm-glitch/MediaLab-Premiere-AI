@@ -639,7 +639,7 @@
       const target = new URL(url);
       if (!/^https?:$/.test(target.protocol)) return reject(new Error("Invalid download link"));
       const mod = target.protocol === "https:" ? https : http;
-      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.22"}},res => {
+      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.23"}},res => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
           try { resolve(downloadFile(new URL(res.headers.location,target.href).href,destPath,hops+1)); }
@@ -1992,7 +1992,7 @@
   };
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.22-hold10-fast",...parts])).digest("hex").slice(0,24);
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.23-hold10-fast",...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2340,7 +2340,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.22";
+        const CUR_VER = "1.0.23";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -3608,7 +3608,8 @@
       const scriptBox = document.getElementById("txtVoiceScript");
       const scriptText = scriptBox ? scriptBox.value.trim() : "";
       const original=gv("txtSrtContent");
-      let file = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+      const pickedFile = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+      let file = pickedFile;
       if (!file) {
         if (!hasNode) return toast(tr("اختر ملف صوت أو فيديو أولاً", "Select an audio/video file first"), true);
         const tlRes = await evalPpro("MediaLabPPRO.getFirstMediaPathForSilence()");
@@ -3665,10 +3666,11 @@
             if (stBadge) stBadge.textContent = s;
           }
         };
-        const data=lastVoice&&lastVoice.file===file&&lastVoice.stamp===stamp?
-          lastVoice.data:await transcribe(file,onVoiceStatus,language,scriptText);
-        if(data.length)lastVoice={file,stamp,data};
-        if(file!==inp.files[0]||language!==gv("selVoiceLang")||vEngine!==gv("selVoiceEngine"))throw Error("اتغيّرت إعدادات التفريغ أو الملف، أعد المحاولة بالاختيارات الجديدة.");
+        const sameCached = lastVoice && lastVoice.stamp === stamp && (lastVoice.file === file || (file.path && lastVoice.filePath === file.path));
+        const data = sameCached ? lastVoice.data : await transcribe(file,onVoiceStatus,language,scriptText);
+        if(data.length)lastVoice={file,filePath:file.path||"",stamp,data};
+        const curPicked = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+        if((pickedFile ? curPicked !== pickedFile : !!curPicked)||language!==gv("selVoiceLang")||vEngine!==gv("selVoiceEngine"))throw Error("اتغيّرت إعدادات التفريغ أو الملف، أعد المحاولة بالاختيارات الجديدة.");
         if(original!==gv("txtSrtContent"))throw Error("تغير نص الترجمة أثناء التفريغ، تم الاحتفاظ بتعديلاتك.");
         if(scriptText!==gv("txtVoiceScript").trim())throw Error(tr("تغيّر السكريبت أثناء التفريغ. أعد المحاولة لاستخدام النص الجديد.","Script changed during transcription. Retry to use the new text."));
         setVoiceProg(92, "جاري مطابقة وتنسيق الترجمة", false);
