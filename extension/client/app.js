@@ -639,7 +639,7 @@
       const target = new URL(url);
       if (!/^https?:$/.test(target.protocol)) return reject(new Error("Invalid download link"));
       const mod = target.protocol === "https:" ? https : http;
-      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.20"}},res => {
+      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.21"}},res => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
           try { resolve(downloadFile(new URL(res.headers.location,target.href).href,destPath,hops+1)); }
@@ -1992,7 +1992,7 @@
   };
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.20-hold10-fast",...parts])).digest("hex").slice(0,24);
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.21-hold10-fast",...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2340,7 +2340,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.20";
+        const CUR_VER = "1.0.21";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -2397,47 +2397,25 @@
       const _rawSaved = (() => { try { return JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) { return {}; } })();
       document.getElementById("selUiLang").value = cur.uiLang || "en";
       document.getElementById("selTheme").value = cur.theme || "dark";
-      let _cleanedStorage = false;
-      const _hideKeyField = (id, keyName, labelAr) => {
+      // NEVER display any saved or hidden API keys in Settings inputs (always 100% empty)
+      const _blankKeyField = (id, label) => {
         const el = document.getElementById(id);
         if (!el) return;
-        const hiddenDef = getHiddenDefaultKey(keyName);
-        if (hiddenDef) {
-          const hiddenSet = new Set(parseKeyPoolV33(hiddenDef).map((k) => k.trim()));
-          const savedTokens = parseKeyPoolV33(_rawSaved[keyName] || "");
-          const userOnly = savedTokens.filter((k) => !hiddenSet.has(k.trim()));
-          if (userOnly.length !== savedTokens.length) {
-            if (userOnly.length) _rawSaved[keyName] = userOnly.join("\n");
-            else delete _rawSaved[keyName];
-            _cleanedStorage = true;
-          }
-          el.value = userOnly.join("\n");
-          el.placeholder = tr(`أدخل مفتاح ${labelAr} الخاص بك (اختياري)...`, `Enter your own ${labelAr} key (optional)...`);
-        } else {
-          el.value = _rawSaved[keyName] || "";
-        }
+        el.value = "";
+        el.placeholder = tr(`أضف مفتاح ${label} الخاص بك هنا (اختياري)...`, `Add your own ${label} key here (optional)...`);
       };
-      _hideKeyField("keyGemini", "keyGemini", "Gemini");
-      _hideKeyField("keyGroq", "keyGroq", "Groq");
-      _hideKeyField("keyPexels", "keyPexels", "Pexels");
-      _hideKeyField("keyGiphy", "keyGiphy", "GIPHY");
-      _hideKeyField("keyFreesound", "keyFreesound", "Freesound");
-      _hideKeyField("keyPixabay", "keyPixabay", "Pixabay");
-      if (_cleanedStorage) {
-        try { localStorage.setItem("medialab_ppro_settings", JSON.stringify(_rawSaved)); } catch (_) {}
-      }
-      const _kDsEl = document.getElementById("keyDeepSeek"); if (_kDsEl) _kDsEl.value = _rawSaved.keyDeepSeek || "";
-      const _kOaiEl = document.getElementById("keyOpenAI"); if (_kOaiEl) _kOaiEl.value = _rawSaved.keyOpenAI || "";
-      const _kOtherEl = document.getElementById("keyOtherAi"); if (_kOtherEl) _kOtherEl.value = _rawSaved.keyOtherAi || "";
+      _blankKeyField("keyGemini", "Gemini");
+      _blankKeyField("keyGroq", "Groq");
+      _blankKeyField("keyPexels", "Pexels");
+      _blankKeyField("keyGiphy", "GIPHY");
+      _blankKeyField("keyFreesound", "Freesound");
+      _blankKeyField("keyPixabay", "Pixabay");
+      _blankKeyField("keyDeepSeek", "DeepSeek");
+      _blankKeyField("keyOpenAI", "OpenAI");
+      _blankKeyField("keyOtherAi", "AI");
       document.getElementById("txtFfmpegPath").value = _rawSaved.ffmpegPath || "ffmpeg";
       const _secKeys = document.getElementById("apiKeysSecretSection");
       if (_secKeys) _secKeys.style.display = "block";
-      ["keyGemini", "keyGroq", "keyPexels", "keyPixabay", "keyGiphy", "keyFreesound"].forEach((k) => {
-        const el = document.getElementById(k);
-        if (el && !el.value && getHiddenDefaultKey(k)) {
-          el.placeholder = "أدخل مفتاحك الخاص هنا (اختياري)...";
-        }
-      });
       document.getElementById("settingsModal").classList.add("open");
     };
     document.getElementById("btnTestEncoder").onclick = () => {
@@ -2454,15 +2432,15 @@
         ..._rawSaved,
         uiLang: document.getElementById("selUiLang").value,
         theme: document.getElementById("selTheme").value,
-        keyGemini: document.getElementById("keyGemini").value.trim(),
-        keyGroq: (document.getElementById("keyGroq") ? document.getElementById("keyGroq").value.trim() : ""),
-        keyDeepSeek: (document.getElementById("keyDeepSeek") ? document.getElementById("keyDeepSeek").value.trim() : ""),
-        keyOpenAI: (document.getElementById("keyOpenAI") ? document.getElementById("keyOpenAI").value.trim() : ""),
-        keyOtherAi: document.getElementById("keyOtherAi").value.trim(),
-        keyPexels: document.getElementById("keyPexels").value.trim(),
-        keyGiphy: document.getElementById("keyGiphy").value.trim(),
-        keyFreesound: document.getElementById("keyFreesound").value.trim(),
-        keyPixabay: document.getElementById("keyPixabay").value.trim(),
+        keyGemini: document.getElementById("keyGemini").value.trim() || _rawSaved.keyGemini || "",
+        keyGroq: (document.getElementById("keyGroq") ? document.getElementById("keyGroq").value.trim() : "") || _rawSaved.keyGroq || "",
+        keyDeepSeek: (document.getElementById("keyDeepSeek") ? document.getElementById("keyDeepSeek").value.trim() : "") || _rawSaved.keyDeepSeek || "",
+        keyOpenAI: (document.getElementById("keyOpenAI") ? document.getElementById("keyOpenAI").value.trim() : "") || _rawSaved.keyOpenAI || "",
+        keyOtherAi: document.getElementById("keyOtherAi").value.trim() || _rawSaved.keyOtherAi || "",
+        keyPexels: document.getElementById("keyPexels").value.trim() || _rawSaved.keyPexels || "",
+        keyGiphy: document.getElementById("keyGiphy").value.trim() || _rawSaved.keyGiphy || "",
+        keyFreesound: document.getElementById("keyFreesound").value.trim() || _rawSaved.keyFreesound || "",
+        keyPixabay: document.getElementById("keyPixabay").value.trim() || _rawSaved.keyPixabay || "",
         ffmpegPath: document.getElementById("txtFfmpegPath").value.trim() || "ffmpeg"
       });
       document.getElementById("settingsModal").classList.remove("open");
@@ -2660,17 +2638,36 @@
       };
     });
 
-    // Paste
-    document.getElementById("pasteZone").onclick = () => {
+    // Paste (works in BOTH Paste tab and Stock/Media Search tab!)
+    const triggerMediaPaste = () => {
       pasteClipboardToPremiere()
-        .then((d) => toast(`Pasted ${d.name} on timeline!`))
+        .then((d) => toast(tr(`✅ تم لصق ${d.name} على التايملاين!`, `✅ Pasted ${d.name} on timeline!`)))
         .catch((e) => toast(e.message, true));
     };
+    document.getElementById("pasteZone").onclick = triggerMediaPaste;
+    const btnStockPaste = document.getElementById("btnStockPasteImg");
+    if (btnStockPaste) btnStockPaste.onclick = triggerMediaPaste;
     window.addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && (document.getElementById("tab-media") && document.getElementById("tab-media").classList.contains("active") && document.getElementById("mediaPastePane") && document.getElementById("mediaPastePane").classList.contains("active"))) {
-        pasteClipboardToPremiere()
-          .then((d) => toast(`Pasted ${d.name} on timeline!`))
-          .catch((err) => toast(err.message, true));
+      const mediaTab = document.getElementById("tab-media");
+      if (!mediaTab || !mediaTab.classList.contains("active")) return;
+      if (!((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v")) return;
+      const tag = (document.activeElement && document.activeElement.tagName || "").toLowerCase();
+      const inTextInput = (tag === "input" || tag === "textarea");
+      // In Paste pane always paste image; in Stock/Media Search pane paste image when not focused in a text input
+      const inPastePane = document.getElementById("mediaPastePane") && document.getElementById("mediaPastePane").classList.contains("active");
+      if (inPastePane || !inTextInput) {
+        e.preventDefault();
+        triggerMediaPaste();
+      }
+    });
+    window.addEventListener("paste", (e) => {
+      const mediaTab = document.getElementById("tab-media");
+      if (!mediaTab || !mediaTab.classList.contains("active")) return;
+      const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+      const hasImg = items.some((it) => it.type && it.type.startsWith("image/"));
+      if (hasImg) {
+        e.preventDefault();
+        triggerMediaPaste();
       }
     });
 

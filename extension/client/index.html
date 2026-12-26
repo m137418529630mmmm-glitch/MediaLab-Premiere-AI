@@ -14,7 +14,7 @@
     <div class="ml-topbar">
       <div class="ml-brand">
         <img src="./assets/medialab-logo.png" alt="MediaLab Publishing" />
-        <span class="ml-brand-badge">PPRO AI v1.0.20</span>
+        <span class="ml-brand-badge">PPRO AI v1.0.21</span>
       </div>
       <div class="ml-topbar-actions">
         <button type="button" id="switchLang" class="btn">EN</button>
@@ -22,7 +22,7 @@
           <span class="status-dot"></span>
           <span id="bridgeStatusText">Bridge Ready</span>
         </span>
-        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.20)">🔄</button>
+        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.21)">🔄</button>
         <button id="btnRefreshPpro" class="btn btn-icon" title="Refresh Premiere Project Info">↻</button>
         <button id="btnOpenSettings" class="btn btn-icon" title="Settings">⚙</button>
       </div>
@@ -569,7 +569,7 @@
           <span class="ml-brand-badge">Pro Tools</span>
         </div>
 
-        <label class="ml-label" style="display:block;margin-bottom:6px;"><input type="checkbox" id="chkSrtProgressive" checked> إظهار كل كلمة لحظة نطقها (فعّله قبل التفريغ أو أعد تقسيم السطور)</label>
+        <label class="ml-label" style="display:block;margin-bottom:6px;"><input type="checkbox" id="chkSrtProgressive"> إظهار كل كلمة لحظة نطقها (فعّله قبل التفريغ أو أعد تقسيم السطور)</label>
         <div class="form-grid-2">
           <div class="form-row">
             <label class="ml-label">عدد الكلمات في السطر (1–12)</label>
@@ -1113,6 +1113,13 @@
         <div id="watchBridgeLog" style="margin-top:6px;display:flex;flex-direction:column;gap:4px;max-height:130px;overflow-y:auto;"></div>
       </div>
 
+      <div class="ml-card" style="padding:8px 10px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span class="ml-muted" style="font-size:11px;">📋 لصق صورة من الحافظة مباشرة للتايملاين (أو Ctrl+V)</span>
+          <button type="button" id="btnStockPasteImg" class="btn btn-soft" style="padding:5px 10px;font-size:11px;">📋 لصق صورة</button>
+        </div>
+      </div>
+
       <div class="ml-card">
         <div class="ml-card-header">
           <span class="ml-card-title" data-i18n="stock_title">مكتبة الوسائط</span>
@@ -1236,7 +1243,7 @@
   </div>
 
   <div id="toast" class="ml-toast"></div>
-  <script src="./api-config.js?v=1.0.20"></script>
+  <script src="./api-config.js?v=1.0.21"></script>
   <script src="./timing.js"></script>
   <script src="./graphics-engine.js"></script>
   <script src="./transitions-engine.js"></script>
@@ -1244,6 +1251,6 @@
   <script src="./editorial.js"></script>
   <script src="./language.js"></script>
   <script src="./workspace.js"></script>
-  <script src="./app.js?v=1.0.20"></script>
+  <script src="./app.js?v=1.0.21"></script>
 </body>
 </html>

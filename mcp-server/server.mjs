@@ -375,7 +375,7 @@ async function probeVideoDurationSec(ffmpegBin, filePath) {
 function createMediaLabMcpServer() {
   const server = new McpServer({
     name: "medialab-premiere-ai",
-    version: "1.0.20"
+    version: "1.0.21"
   });
 
   server.tool(
@@ -1711,7 +1711,7 @@ if (isHttp) {
         bridgeOk = hr.ok;
       } catch (_) {}
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.20", bridgeReachable: bridgeOk }));
+      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.21", bridgeReachable: bridgeOk }));
       return;
     }
 

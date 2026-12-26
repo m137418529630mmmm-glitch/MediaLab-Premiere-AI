@@ -205,9 +205,30 @@ function deployPanel(p,source,expected=app.getVersion()) {
     const config = path.join(stage,"client","api-config.js");
     if (fs.existsSync(oldConfig) && !/:\s*"[^"]+"/.test(fs.readFileSync(config,"utf8"))) fs.copyFileSync(oldConfig,config);
     fs.mkdirSync(path.dirname(p.extensionDest),{recursive:true});
-    if (fs.existsSync(p.extensionDest)) fs.renameSync(p.extensionDest,backup);
-    try { fs.renameSync(stage,p.extensionDest); }
-    catch (e) { if (fs.existsSync(backup)) fs.renameSync(backup,p.extensionDest); throw e; }
+    let movedOld = false;
+    if (fs.existsSync(p.extensionDest)) {
+      try {
+        fs.renameSync(p.extensionDest, backup);
+        movedOld = true;
+      } catch (e) {
+        if (e && (e.code === "EPERM" || e.code === "EBUSY" || e.code === "EACCES")) {
+          try {
+            copyDirRecursive(stage, p.extensionDest);
+            return;
+          } catch (e2) {
+            throw new Error("أغلق Adobe Premiere Pro وأي مجلد مفتوح داخل الإضافة ثم أعد التثبيت. (" + e2.message + ")");
+          }
+        }
+        throw e;
+      }
+    }
+    try { fs.renameSync(stage, p.extensionDest); }
+    catch (e) {
+      if (movedOld && fs.existsSync(backup)) {
+        try { fs.renameSync(backup, p.extensionDest); } catch (_) {}
+      }
+      throw e;
+    }
   } finally { fs.rmSync(stage,{recursive:true,force:true}); }
 }
 

@@ -86,7 +86,7 @@ function refineEnvelope(rows,rms,peak){
    }
    return {words,rows};
  }
- function group(words,max=5,progressive=true){
+ function group(words,max=5,progressive=false){
    const rows=[];
    for(let i=0;i<words.length;){
      let j=i+1,chars=words[i].word.length;

@@ -575,8 +575,8 @@ window.panelTerms={
   "الجسر المحلي على المنفذ 47890",
   "Local MCP Bridge on port 47890"
  ],
- "فحص التحديثات (v1.0.20)": [
-  "فحص التحديثات (v1.0.20)",
+ "فحص التحديثات (v1.0.21)": [
+  "فحص التحديثات (v1.0.21)",
   "Check for updates"
  ],
  "Refresh Premiere Project Info": [

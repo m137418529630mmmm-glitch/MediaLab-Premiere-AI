@@ -2730,15 +2730,22 @@ if (isAudioOnly) {
         try {
           if (props.scale.isTimeVarying && props.scale.isTimeVarying()) props.scale.setTimeVarying(false);
           props.scale.setValue(nextVal, true);
-          // Keep lower-third / caption clips anchored near bottom instead of floating toward center when shrunk
+          // Keep lower-third / caption clips locked in bottom-right corner instead of drifting UP/LEFT toward center when shrunk
           if (props.position && cur !== nextVal) {
             try {
               var posVal = props.position.getValue();
               if (posVal && posVal.length >= 2) {
-                var isLower = (targets[k].parentTrackIndex === 3); // V4 captions/lower-thirds
+                var clipObj = targets[i];
+                var cName = String(clipObj.name || "").toLowerCase();
+                var isCenterTitle = (cName.indexOf("title") !== -1 && cName.indexOf("lower") === -1 && clipObj.parentTrackIndex === 4);
+                var isLower = (clipObj.parentTrackIndex === 3) || (!isCenterTitle && (cName.indexOf("lower") !== -1 || cName.indexOf("hl_") !== -1 || cName.indexOf("caption") !== -1 || cName.indexOf("medialab") !== -1));
                 if (isLower) {
-                  var dyNorm = 0.30 * (cur - nextVal) / 100.0;
-                  props.position.setValue([posVal[0], Math.max(0.05, Math.min(0.98, posVal[1] + dyNorm))], true);
+                  var deltaRatio = (cur - nextVal) / 100.0;
+                  var dxNorm = 0.30 * deltaRatio;
+                  var dyNorm = 0.32 * deltaRatio;
+                  var newX = Math.max(0.05, Math.min(0.96, Number(posVal[0]) + dxNorm));
+                  var newY = Math.max(0.05, Math.min(0.96, Number(posVal[1]) + dyNorm));
+                  props.position.setValue([newX, newY], true);
                 }
               }
             } catch (_pErr) {}
