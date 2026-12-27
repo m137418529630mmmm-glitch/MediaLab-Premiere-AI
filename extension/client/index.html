@@ -14,7 +14,7 @@
     <div class="ml-topbar">
       <div class="ml-brand">
         <img src="./assets/medialab-logo.png" alt="MediaLab Publishing" />
-        <span class="ml-brand-badge">PPRO AI v1.0.23</span>
+        <span class="ml-brand-badge">PPRO AI v1.0.29</span>
       </div>
       <div class="ml-topbar-actions">
         <button type="button" id="switchLang" class="btn">EN</button>
@@ -22,7 +22,7 @@
           <span class="status-dot"></span>
           <span id="bridgeStatusText">Bridge Ready</span>
         </span>
-        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.23)">🔄</button>
+        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.29)">🔄</button>
         <button id="btnRefreshPpro" class="btn btn-icon" title="Refresh Premiere Project Info">↻</button>
         <button id="btnOpenSettings" class="btn btn-icon" title="Settings">⚙</button>
       </div>
@@ -434,7 +434,10 @@
       <div class="ml-card gfx-footer">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
           <div id="gfxSelected" class="ml-label" style="margin:0;">Pick a style</div>
-          <strong id="gfxProgressPct" style="font-size:11px;color:#DE3831;"></strong>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <strong id="gfxProgressPct" style="font-size:11px;color:#DE3831;"></strong>
+            <button type="button" id="btnCancelGfxRender" class="btn" style="display:none;padding:2px 8px;font-size:10px;background:#DE3831;color:#fff;border-color:#DE3831;">⛔ إلغاء</button>
+          </div>
         </div>
         <div class="gfx-progress"><div id="gfxProgress"></div></div>
         <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
@@ -472,7 +475,19 @@
           <button type="button" id="btnVoiceLocal" class="btn btn-soft" style="font-size:11px;padding:6px 8px;">Whisper (محلي)</button>
         </div>
         <div class="form-row">
-          <label class="ml-label" data-i18n="voice_pick_label">1) ملف الصوت (اختياري — يُسحب تلقائياً من صوت التايملاين)</label>
+          <label class="ml-label" data-i18n="voice_track_label">مكان الفويس على التايملاين (تراك الصوت)</label>
+          <select id="selVoiceAudioTrack" class="track-select">
+            <option value="-1" selected>تلقائي (التراك المحدد أو A1)</option>
+            <option value="0">تراك الصوت A1</option>
+            <option value="1">تراك الصوت A2</option>
+            <option value="2">تراك الصوت A3</option>
+            <option value="3">تراك الصوت A4</option>
+            <option value="4">تراك الصوت A5</option>
+            <option value="5">تراك الصوت A6</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label class="ml-label" data-i18n="voice_pick_label">1) ملف الصوت من الجهاز (اختياري — اتركه فارغاً للتفريغ من التراك المختار)</label>
           <input type="file" id="inpVoiceFile" accept="audio/*,video/*" style="padding:4px;" />
         </div>
         <div class="form-row">
@@ -507,16 +522,20 @@
               <input type="checkbox" id="chkAutoProofreadAfterSrt" checked style="width:auto;" />
               <span>تدقيق لغوي تلقائي بعد التفريغ (Gemini)</span>
             </label>
-                    <div id="voiceProgressWrap" style="display:none;margin:6px 0 8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:4px;">
+        <div id="voiceProgressWrap" style="display:none;margin:6px 0 8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;margin-bottom:4px;">
             <span id="voiceProgressText" style="font-weight:700;color:var(--em);">جاري التفريغ...</span>
-            <span id="voiceProgressPct" style="font-weight:700;color:var(--text-main);">0%</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span id="voiceProgressPct" style="font-weight:700;color:var(--text-main);">0%</span>
+              <button type="button" id="btnCancelVoice" class="btn" style="display:none;padding:2px 8px;font-size:10px;background:#DE3831;color:#fff;border-color:#DE3831;">⛔ إلغاء</button>
+            </div>
           </div>
           <div class="gfx-progress" style="height:7px;border-radius:6px;overflow:hidden;">
             <div id="voiceProgressBar" style="width:0%;height:100%;background:var(--primary-red);transition:width 0.25s ease;"></div>
           </div>
         </div>
         <button id="btnTranscribeVoice" class="btn btn-primary btn-full" data-i18n="voice_btn">تفريغ الصوت</button>
+        <button type="button" id="btnQuickSaveVoiceSrt" class="btn btn-soft btn-full" style="display:none;margin-top:6px;">💾 حفظ ملف SRT الناتج</button>
           </div>
         </div>
         <div id="voiceEngineHint" class="ml-muted">يُفرّغ الصوت بدقة ثم يُدقّق النص تلقائياً بمطابقته مع الإسكريبت عبر Gemini.</div>
@@ -557,9 +576,12 @@
         <button id="btnUndoProof" class="btn btn-soft" disabled>تراجع عن التدقيق الأخير</button>
         <div class="form-grid-2 jump"><button id="reviewFromProof" class="btn">مراجعة التصنيف</button><button id="batchFromProof" class="btn btn-primary">استخراج وإدراج</button></div>
         <div id="proofreadProgressWrap" style="display:none;margin:4px 0 8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin-bottom:3px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;margin-bottom:3px;">
             <span id="proofreadProgressLabel" class="ml-muted" style="margin:0;">جاري التدقيق اللغوي...</span>
-            <strong id="proofreadProgressPct" style="color:#DE3831;">0%</strong>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <strong id="proofreadProgressPct" style="color:#DE3831;">0%</strong>
+              <button type="button" id="btnCancelProof" class="btn" style="display:none;padding:2px 8px;font-size:10px;background:#DE3831;color:#fff;border-color:#DE3831;">⛔ إلغاء</button>
+            </div>
           </div>
           <div class="gfx-progress" style="margin:0;"><div id="proofreadProgressBar" style="width:0%;"></div></div>
         </div>
@@ -656,9 +678,12 @@
         <div class="form-grid-2"><button id="btnAddManualHighlight" class="btn">إضافة يدويًا</button><button type="button" id="btnUploadHighlightsSrt" class="btn">رفع ملف مميز</button></div>
         <input type="file" id="inpUploadHighlights" accept=".txt,.srt,.json" hidden />
         <button id="batchLocal" class="btn btn-primary btn-full">استخراج وإدراج تلقائي</button>
-        <div id="hlProgressHeader" style="display:flex;justify-content:space-between;align-items:center;font-size:11px;margin:4px 0 2px;">
+        <div id="hlProgressHeader" style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;margin:4px 0 2px;">
           <span id="hlProgressLabel" class="ml-muted" style="margin:0;">جاهز</span>
-          <strong id="hlProgressPct" style="color:#DE3831;">0%</strong>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <strong id="hlProgressPct" style="color:#DE3831;">0%</strong>
+            <button type="button" id="btnCancelHighlights" class="btn" style="display:none;padding:2px 8px;font-size:10px;background:#DE3831;color:#fff;border-color:#DE3831;">⛔ إلغاء</button>
+          </div>
         </div>
         <div class="form-grid-2" style="margin:6px 0;">
           <div class="form-row">
@@ -1251,7 +1276,7 @@
   </div>
 
   <div id="toast" class="ml-toast"></div>
-  <script src="./api-config.js?v=1.0.23"></script>
+  <script src="./api-config.js?v=1.0.29"></script>
   <script src="./timing.js"></script>
   <script src="./graphics-engine.js"></script>
   <script src="./transitions-engine.js"></script>
@@ -1259,6 +1284,6 @@
   <script src="./editorial.js"></script>
   <script src="./language.js"></script>
   <script src="./workspace.js"></script>
-  <script src="./app.js?v=1.0.23"></script>
+  <script src="./app.js?v=1.0.29"></script>
 </body>
 </html>

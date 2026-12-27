@@ -222,9 +222,76 @@
     throw new Error("تعذّر تشغيل FFmpeg. شغّل 3-Repair-FFmpeg.bat أو حدّد مسار ffmpeg.exe في الإعدادات ثم أعد المحاولة.");
   }
 
+  // Universal Cancellation Controller for Transcription, Proofreading, Highlights & FFmpeg Renders
+  const ML_CANCEL = {
+    aborted: false,
+    procs: new Set(),
+    reset() {
+      this.aborted = false;
+      this.procs.clear();
+    },
+    trackProc(p) {
+      if (!p) return p;
+      this.procs.add(p);
+      const cleanup = () => { this.procs.delete(p); };
+      try { p.once("close", cleanup); p.once("exit", cleanup); p.once("error", cleanup); } catch (_) {}
+      return p;
+    },
+    check() {
+      if (this.aborted) throw new Error(tr("⛔ تم إلغاء العملية.", "⛔ Operation cancelled."));
+    },
+    cancel() {
+      this.aborted = true;
+      for (const p of Array.from(this.procs)) {
+        try { p.kill("SIGKILL"); } catch (_) { try { p.kill(); } catch (__) {} }
+      }
+      this.procs.clear();
+      toast(tr("⛔ تم إيقاف العملية الجارية.", "⛔ Active operation cancelled."), true);
+    }
+  };
+  window.__mlCancel = ML_CANCEL;
+  window.__mlCancelActiveJob = () => ML_CANCEL.cancel();
+
+  function getUserSettingsFilePath() {
+    if (!hasNode || !path || !os) return "";
+    const base = process.env.APPDATA || process.env.LOCALAPPDATA || os.homedir();
+    return path.join(base, "MediaLab-Premiere-AI", "user-settings.json");
+  }
+
+  function readRawUserSettings() {
+    let ls = {};
+    try { ls = JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) {}
+    let disk = {};
+    if (hasNode && fs) {
+      try {
+        const fp = getUserSettingsFilePath();
+        if (fp && fs.existsSync(fp)) {
+          disk = JSON.parse(fs.readFileSync(fp, "utf8") || "{}") || {};
+        }
+      } catch (_) {}
+    }
+    const out = Object.assign({}, disk);
+    Object.keys(ls || {}).forEach((k) => {
+      if (ls[k] !== undefined && ls[k] !== null && String(ls[k]).trim() !== "") out[k] = ls[k];
+    });
+    return out;
+  }
+
+  function writeRawUserSettings(obj) {
+    try { localStorage.setItem("medialab_ppro_settings", JSON.stringify(obj)); } catch (_) {}
+    if (hasNode && fs) {
+      try {
+        const fp = getUserSettingsFilePath();
+        if (fp) {
+          fs.mkdirSync(path.dirname(fp), { recursive: true });
+          fs.writeFileSync(fp, JSON.stringify(obj, null, 2), "utf8");
+        }
+      } catch (_) {}
+    }
+  }
+
   function getSettings() {
-    let saved = {};
-    try { saved = JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) {}
+    let saved = readRawUserSettings();
     const merged = Object.assign({}, saved);
     ["keyGemini", "keyGroq"].forEach((k) => {
       const userVal = merged[k] ? String(merged[k]).trim() : "";
@@ -265,7 +332,7 @@
     _aiRespCache.clear();
     _cachedLiveGeminiModels = null;
     verifiedFF = null;
-    localStorage.setItem("medialab_ppro_settings", JSON.stringify(obj));
+    writeRawUserSettings(obj);
     applyUiPreferences(obj);
   }
 
@@ -639,7 +706,7 @@
       const target = new URL(url);
       if (!/^https?:$/.test(target.protocol)) return reject(new Error("Invalid download link"));
       const mod = target.protocol === "https:" ? https : http;
-      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.23"}},res => {
+      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.29"}},res => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
           try { resolve(downloadFile(new URL(res.headers.location,target.href).href,destPath,hops+1)); }
@@ -1298,27 +1365,31 @@
           });
         });
       } else if (type === "web_photos") {
-        // Web Photo: Multi-source no-key Creative Commons / Royalty-Free web photo search
-        // Combines Google Images (CC filter), Bing Images (CC filter), Openverse (commercial CC), and Wikimedia Commons
-        const nodeGetText = (urlStr, headers = {}) => new Promise((resolve) => {
-          if (!https) return resolve("");
+        // Web Photo (Zero API Key): Direct Google Images Search (udm=2 + tbm=isch) with redirect support, clean general Bing fallback only if Google returns < 10
+        const nodeGetText = (urlStr, headers = {}, depth = 0) => new Promise((resolve) => {
+          if (!https || depth > 3) return resolve("");
           try {
             const uObj = new URL(urlStr);
             const mod = uObj.protocol === "http:" ? http : https;
             const req = mod.get(urlStr, {
               headers: Object.assign({
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                "Accept-Language": "en-US,en;q=0.9,ar;q=0.8"
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+                "Accept-Language": "ar,en-US;q=0.9,en;q=0.8",
+                "Cookie": "CONSENT=YES+cb.20210720-07-p0.en+FX+410"
               }, headers),
               timeout: 12000
             }, (res) => {
               if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                 res.resume();
-                return resolve("");
+                try {
+                  const nextUrl = new URL(res.headers.location, urlStr).toString();
+                  return resolve(nodeGetText(nextUrl, headers, depth + 1));
+                } catch (_) { return resolve(""); }
               }
               let buf = "";
               res.setEncoding("utf8");
-              res.on("data", (ch) => { if (buf.length < 600000) buf += ch; });
+              res.on("data", (ch) => { if (buf.length < 1200000) buf += ch; });
               res.on("end", () => resolve(buf));
             });
             req.on("timeout", () => { try { req.destroy(); } catch (_) {} resolve(""); });
@@ -1329,10 +1400,16 @@
         const seen = new Set();
         const pushWebPhoto = (title, thumb, fullUrl, sourceTag) => {
           if (!fullUrl || typeof fullUrl !== "string") return;
-          const clean = fullUrl.replace(/\\u003d/g, "=").replace(/\\u0026/g, "&").replace(/&amp;/g, "&").trim();
+          const clean = fullUrl
+            .replace(/\\u003d/gi, "=").replace(/\\u0026/gi, "&").replace(/\\u002f/gi, "/")
+            .replace(/\\\//g, "/").replace(/&amp;/g, "&").trim();
           if (!/^https?:\/\//i.test(clean) || seen.has(clean)) return;
           const low = clean.toLowerCase();
-          if (low.includes("gstatic.com") || low.includes("google.com/images/branding") || low.includes("bing.com/rp/") || low.endsWith(".svg") || low.endsWith(".gif") || low.endsWith(".ico")) return;
+          if (
+            low.includes("gstatic.com") || low.includes("google.com/images") || low.includes("googleapis.com") ||
+            low.includes("bing.com/rp/") || low.includes("bing.com/th?") || low.includes("favicon") ||
+            low.endsWith(".svg") || low.endsWith(".gif") || low.endsWith(".ico")
+          ) return;
           seen.add(clean);
           const ext = low.includes(".png") ? ".png" : (low.includes(".webp") ? ".webp" : ".jpg");
           items.push({
@@ -1344,66 +1421,50 @@
           });
         };
 
-        const offset = (stockPage - 1) * 18;
-        const [gHtml, bHtml, ovData, wkData] = await Promise.all([
-          // 1) Google Images with Creative Commons license filter (tbs=sur:cl)
-          stockPage === 1
-            ? nodeGetText(`https://www.google.com/search?q=${encodeURIComponent(q)}&tbm=isch&tbs=sur:cl&safe=active&hl=en`)
-            : Promise.resolve(""),
-          // 2) Bing Images with Creative Commons / Free-to-use filter
-          nodeGetText(`https://www.bing.com/images/async?q=${encodeURIComponent(q)}&qft=+filterui:license-L2_L3_L4_L5_L6_L7&first=${offset + 1}&count=18&mmasync=1`),
-          // 3) Openverse (Flickr + Rawpixel + Museums — commercial & modification CC)
-          fetchBounded(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&license_type=commercial,modification&page_size=18&page=${stockPage}`)
-            .then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
-          // 4) Wikimedia Commons bitmap photos
-          fetchBounded(`https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q + " filetype:bitmap")}&gsrlimit=14&gsroffset=${offset}&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=480&format=json&origin=*`)
-            .then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+        const hlLang = /[\u0600-\u06FF]/.test(q) ? "ar" : "en";
+        const gPage = Math.max(0, stockPage - 1);
+        const [gHtml1, gHtml2] = await Promise.all([
+          nodeGetText(`https://www.google.com/search?q=${encodeURIComponent(q)}&udm=2&safe=active&hl=${hlLang}${gPage > 0 ? `&start=${gPage * 20}` : ""}`),
+          nodeGetText(`https://www.google.com/search?q=${encodeURIComponent(q)}&tbm=isch&safe=active&hl=${hlLang}&ijn=${gPage}`)
         ]);
 
-        // Parse Google Images CC results
-        if (gHtml) {
-          const gRe = /\["(https:\/\/[^"\\]+\.(?:jpg|jpeg|png|webp)(?:\?[^"\\]*)?)",\s*(\d+),\s*(\d+)\]/gi;
-          let gm, gCount = 0;
-          while ((gm = gRe.exec(gHtml)) !== null && gCount < 14) {
-            const w = Number(gm[2]) || 0, h = Number(gm[3]) || 0;
-            if (w >= 320 && h >= 220) {
-              pushWebPhoto(`${q} (Google CC)`, gm[1], gm[1], "Google CC");
-              gCount++;
+        const parseGoogleHtml = (htmlStr) => {
+          if (!htmlStr) return;
+          const reA = /\["(https:\/\/[^"\\]{12,500})",\s*(\d{3,4}),\s*(\d{3,4})\]/gi;
+          let m;
+          while ((m = reA.exec(htmlStr)) !== null && items.length < 30) {
+            const u = m[1];
+            const d1 = Number(m[2]) || 0, d2 = Number(m[3]) || 0;
+            if (d1 >= 250 && d2 >= 200 && !/encrypted-tbn\d*\.gstatic\.com/i.test(u)) {
+              pushWebPhoto(`${q} (Google)`, u, u, "Google");
+            }
+          }
+          const reB = /"ou":"(https?:\/\/[^"]+)"/gi;
+          while ((m = reB.exec(htmlStr)) !== null && items.length < 30) {
+            pushWebPhoto(`${q} (Google)`, m[1], m[1], "Google");
+          }
+        };
+        parseGoogleHtml(gHtml1);
+        if (items.length < 18) parseGoogleHtml(gHtml2);
+
+        // Clean general Bing Images fallback ONLY if Google returned < 10 images (no CC/museum filter)
+        if (items.length < 10) {
+          const offset = (stockPage - 1) * 24;
+          const bHtml = await nodeGetText(`https://www.bing.com/images/async?q=${encodeURIComponent(q)}&first=${offset + 1}&count=24&mmasync=1`);
+          if (bHtml) {
+            const bRe = /m="(\{[^"]*murl[^"]*\})"/gi;
+            let bm;
+            while ((bm = bRe.exec(bHtml)) !== null && items.length < 30) {
+              try {
+                const decoded = bm[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+                const obj = JSON.parse(decoded);
+                if (obj && obj.murl) {
+                  pushWebPhoto(obj.t || `${q} (Web)`, obj.turl || obj.murl, obj.murl, "Web");
+                }
+              } catch (_) {}
             }
           }
         }
-
-        // Parse Bing Images CC results
-        if (bHtml) {
-          const bRe = /m="(\{[^"]*murl[^"]*\})"/gi;
-          let bm, bCount = 0;
-          while ((bm = bRe.exec(bHtml)) !== null && bCount < 16) {
-            try {
-              const decoded = bm[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&");
-              const obj = JSON.parse(decoded);
-              if (obj && obj.murl) {
-                pushWebPhoto(obj.t || `${q} (Bing CC)`, obj.turl || obj.murl, obj.murl, "Bing CC");
-                bCount++;
-              }
-            } catch (_) {}
-          }
-        }
-
-        // Parse Openverse commercial CC results
-        if (ovData && Array.isArray(ovData.results)) {
-          ovData.results.forEach((img) => {
-            if (img && img.url) pushWebPhoto(img.title || `${q} (Openverse CC)`, img.thumbnail || img.url, img.url, "Openverse CC");
-          });
-        }
-
-        // Parse Wikimedia Commons results
-        const wkPages = wkData && wkData.query && wkData.query.pages ? Object.values(wkData.query.pages) : [];
-        wkPages.forEach((pg) => {
-          const ii = Array.isArray(pg.imageinfo) && pg.imageinfo[0];
-          if (ii && ii.url && (Number(ii.width) || 0) >= 320 && /^image\/(jpeg|jpg|png|webp)/i.test(ii.mime || "")) {
-            pushWebPhoto(String(pg.title || "").replace(/^File:/i, "").replace(/\.[a-z0-9]+$/i, ""), ii.thumburl || ii.url, ii.url, "Wikimedia");
-          }
-        });
       } else if (type === "openverse_photos") {
         // v40: Openverse (Flickr + Wikimedia + Museums real photography) — ZERO API key needed!
         const resp = await fetchBounded(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=24&page=${stockPage}`);
@@ -1992,7 +2053,7 @@
   };
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.23-hold10-fast",...parts])).digest("hex").slice(0,24);
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.29-prores4444-clean",...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2034,11 +2095,12 @@
     const filter = vfParts.length ? ["-vf", vfParts.join(","), ...(skip ? ["-frames:v", String(frames)] : [])] : [];
     const ctx = canvas.getContext("2d", {willReadFrequently:true});
     const codec = alpha
-      ? ["-c:v","qtrle","-pix_fmt","argb"]
+      ? ["-c:v","prores_ks","-profile:v","4444","-vendor","apl0","-pix_fmt","yuva444p10le","-alpha_bits","8","-qscale:v","11"]
       : ["-c:v","libx264","-pix_fmt","yuv420p","-preset","ultrafast","-tune","fastdecode","-crf","20","-g",String(Math.round(fps))];
-    const ff = cp.spawn(bin, ["-y","-v","error","-f","rawvideo","-pix_fmt","rgba","-s", W+"x"+H,
+    ML_CANCEL.check();
+    const ff = ML_CANCEL.trackProc(cp.spawn(bin, ["-y","-v","error","-f","rawvideo","-pix_fmt","rgba","-s", W+"x"+H,
       "-r",String(fps),"-i","pipe:0",...filter,...codec,"-threads","0","-movflags","+faststart","-an",tmp],
-      {windowsHide:true,stdio:["pipe","ignore","pipe"]});
+      {windowsHide:true,stdio:["pipe","ignore","pipe"]}));
     let log = "", failure = null, timer, closed = false, pending = null;
     const fail = e => {
       if (!failure) failure = e;
@@ -2068,6 +2130,7 @@
     try {
       let drawnCount = 0;
       for (let i=0; i<frames; i++) {
+        if (ML_CANCEL.aborted) { try { ff.kill("SIGKILL"); } catch (_) {} ML_CANCEL.check(); }
         if (failure || closed) throw failure || new Error("FFmpeg closed early");
         if(skip&&i>first&&i<=first+skip)continue;
         draw(i);
@@ -2258,6 +2321,9 @@
       if (key === activeGraphic.key) return activeGraphic.job;
       return Promise.reject(new Error("انتظر اكتمال العنوان الحالي قبل اختيار عملية أخرى."));
     }
+    ML_CANCEL.reset();
+    const cancelGfxBtn = document.getElementById("btnCancelGfxRender");
+    if (cancelGfxBtn) cancelGfxBtn.style.display = "inline-block";
     const controls = ["btnAddGraphic","btnUpdateGraphic","btnRenderDragGraphic"].map(id=>document.getElementById(id)).filter(Boolean);
     controls.forEach(b => { b.disabled = true; });
     GFX.rendering = true;
@@ -2265,6 +2331,7 @@
       activeGraphic = null;
       GFX.rendering = false;
       controls.forEach(b => { b.disabled = false; });
+      if (cancelGfxBtn) cancelGfxBtn.style.display = "none";
     });
     activeGraphic = {key,job};
     return job;
@@ -2340,7 +2407,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.23";
+        const CUR_VER = "1.0.29";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -2394,7 +2461,7 @@
 
     document.getElementById("btnOpenSettings").onclick = () => {
       const cur = getSettings();
-      const _rawSaved = (() => { try { return JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) { return {}; } })();
+      const _rawSaved = readRawUserSettings();
       document.getElementById("selUiLang").value = cur.uiLang || "en";
       document.getElementById("selTheme").value = cur.theme || "dark";
       // NEVER display any saved or hidden API keys in Settings inputs (always 100% empty)
@@ -2402,7 +2469,10 @@
         const el = document.getElementById(id);
         if (!el) return;
         el.value = "";
-        el.placeholder = tr(`أضف مفتاح ${label} الخاص بك هنا (اختياري)...`, `Add your own ${label} key here (optional)...`);
+        const savedCnt = _rawSaved[id] ? String(_rawSaved[id]).split(/[\r\n,;]+/).map(x => x.trim()).filter(Boolean).length : 0;
+        el.placeholder = savedCnt > 0
+          ? tr(`✓ محفوظ (${savedCnt} مفتاح إضافي على الجهاز) — أضف مفاتيح أخرى هنا...`, `✓ Saved (${savedCnt} custom key(s) on disk) — add more here...`)
+          : tr(`أضف مفتاح ${label} الخاص بك هنا (اختياري)...`, `Add your own ${label} key here (optional)...`);
       };
       _blankKeyField("keyGemini", "Gemini");
       _blankKeyField("keyGroq", "Groq");
@@ -2427,16 +2497,24 @@
     };
     document.getElementById("btnCloseSettings").onclick = () => document.getElementById("settingsModal").classList.remove("open");
     document.getElementById("btnSaveSettings").onclick = () => {
-      const _rawSaved = (() => { try { return JSON.parse(localStorage.getItem("medialab_ppro_settings") || "{}"); } catch (_) { return {}; } })();
+      const _rawSaved = readRawUserSettings();
+      const _mergePool = (newVal, oldVal) => {
+        const n = String(newVal || "").trim();
+        const o = String(oldVal || "").trim();
+        if (!n) return o;
+        if (!o) return n;
+        const parts = [...n.split(/[\r\n,;]+/), ...o.split(/[\r\n,;]+/)].map(x => x.trim()).filter(Boolean);
+        return Array.from(new Set(parts)).join(",");
+      };
       saveSettings({
         ..._rawSaved,
         uiLang: document.getElementById("selUiLang").value,
         theme: document.getElementById("selTheme").value,
-        keyGemini: document.getElementById("keyGemini").value.trim() || _rawSaved.keyGemini || "",
-        keyGroq: (document.getElementById("keyGroq") ? document.getElementById("keyGroq").value.trim() : "") || _rawSaved.keyGroq || "",
-        keyDeepSeek: (document.getElementById("keyDeepSeek") ? document.getElementById("keyDeepSeek").value.trim() : "") || _rawSaved.keyDeepSeek || "",
-        keyOpenAI: (document.getElementById("keyOpenAI") ? document.getElementById("keyOpenAI").value.trim() : "") || _rawSaved.keyOpenAI || "",
-        keyOtherAi: document.getElementById("keyOtherAi").value.trim() || _rawSaved.keyOtherAi || "",
+        keyGemini: _mergePool(document.getElementById("keyGemini").value, _rawSaved.keyGemini),
+        keyGroq: _mergePool(document.getElementById("keyGroq") ? document.getElementById("keyGroq").value : "", _rawSaved.keyGroq),
+        keyDeepSeek: _mergePool(document.getElementById("keyDeepSeek") ? document.getElementById("keyDeepSeek").value : "", _rawSaved.keyDeepSeek),
+        keyOpenAI: _mergePool(document.getElementById("keyOpenAI") ? document.getElementById("keyOpenAI").value : "", _rawSaved.keyOpenAI),
+        keyOtherAi: _mergePool(document.getElementById("keyOtherAi").value, _rawSaved.keyOtherAi),
         keyPexels: document.getElementById("keyPexels").value.trim() || _rawSaved.keyPexels || "",
         keyGiphy: document.getElementById("keyGiphy").value.trim() || _rawSaved.keyGiphy || "",
         keyFreesound: document.getElementById("keyFreesound").value.trim() || _rawSaved.keyFreesound || "",
@@ -2444,7 +2522,7 @@
         ffmpegPath: document.getElementById("txtFfmpegPath").value.trim() || "ffmpeg"
       });
       document.getElementById("settingsModal").classList.remove("open");
-      toast("Settings saved!");
+      toast(tr("✅ تم حفظ الإعدادات والمفاتيح نهائياً على الجهاز!", "✅ Settings & keys saved permanently to disk!"));
     };
 
     // Reliable clipboard copy for CEP (file:// origin fallback)
@@ -3318,6 +3396,7 @@
     const workers=Math.min(chunks.length, Math.max(2, Math.min(4, keyCount*2)));
     async function worker(){
       while(next<chunks.length){
+        ML_CANCEL.check();
         const idx=next++;
         const {i, batch}=chunks[idx];
         const lines=MLTiming.cues(MLTiming.group(batch,12,false)).map(c=>c.start+" "+c.text).join("\n");
@@ -3379,6 +3458,9 @@
     }
     const buttons=["btnApplyHighlights","btnApplySelectedToHighlights","batchLocal","batchFromProof"].map(id=>document.getElementById(id)).filter(Boolean);
     const progress=(p,s)=>setHighlightProgressV35(p,s);
+    ML_CANCEL.reset();
+    const cancelHlBtn = document.getElementById("btnCancelHighlights");
+    if (cancelHlBtn) cancelHlBtn.style.display = "inline-block";
     delivering=true;buttons.forEach(b=>b.disabled=true);
     try{
       const info=await refreshProjectInfo();
@@ -3395,6 +3477,7 @@
       const runWorker=async()=>{
         const wCanvas=document.createElement("canvas");wCanvas.width=res.W;wCanvas.height=res.H;
         while(nextIdx<jobs.length){
+          ML_CANCEL.check();
           const i=nextIdx++;
           const h=jobs[i],st=h.style,isTitle=h.kind==="title";
           const origDur=h.frames/fps;
@@ -3418,7 +3501,7 @@
       return {total:jobs.length,headings:heads,highlights:jobs.length-heads};
     }catch(e){
       progress(0,e.message);throw e;
-    }finally{delivering=false;buttons.forEach(b=>b.disabled=false);}
+    }finally{delivering=false;buttons.forEach(b=>b.disabled=false); if (cancelHlBtn) cancelHlBtn.style.display = "none";}
   }
   function combineScript(items,words){
     const marks=MLTiming.scriptMarks(gv("txtVoiceScript"),words,getSelectedHighlightCategoriesV47());
@@ -3603,22 +3686,125 @@
     let lastVoice=null;
     const btnVoice=document.getElementById("btnTranscribeVoice");
     document.getElementById("inpVoiceFile").addEventListener("change",()=>{lastVoice=null;});
+    // Build a timeline-accurate 16kHz mono WAV directly from the active Premiere sequence audio track (preserving all cuts, trims, offsets & gaps!)
+    async function assembleTimelineVoiceoverWav(onMsg) {
+      ML_CANCEL.check();
+      const clipsRes = await evalPpro("MediaLabPPRO.getTimelineClips()");
+      const aTracks = (clipsRes && clipsRes.ok && clipsRes.data && Array.isArray(clipsRes.data.audioTracks)) ? clipsRes.data.audioTracks : [];
+      const reqTrack = Number(gv("selVoiceAudioTrack"));
+      let chosenTrack = null;
+      if (Number.isFinite(reqTrack) && reqTrack >= 0) {
+        chosenTrack = aTracks.find((t, idx) => (t.index != null ? Number(t.index) : idx) === reqTrack) || aTracks[reqTrack] || null;
+        if (!chosenTrack || !Array.isArray(chosenTrack.clips) || !chosenTrack.clips.some((c) => !c.disabled && c.mediaPath && fs.existsSync(c.mediaPath))) {
+          throw new Error(tr(`لا توجد مقاطع صوت في تراك A${reqTrack + 1}. اختر تراكاً آخر أو اتركه تلقائي.`, `No audio clips found on track A${reqTrack + 1}. Choose another track or Auto.`));
+        }
+      } else {
+        chosenTrack = aTracks.find((t) => !t.muted && Array.isArray(t.clips) && t.clips.some((c) => c.selected && !c.disabled && c.mediaPath && fs.existsSync(c.mediaPath)));
+        if (!chosenTrack) {
+          chosenTrack = aTracks.find((t) => !t.muted && Array.isArray(t.clips) && t.clips.some((c) => !c.disabled && c.mediaPath && fs.existsSync(c.mediaPath)));
+        }
+      }
+      if (!chosenTrack) return null;
+      const activeClips = chosenTrack.clips
+        .filter((c) => !c.disabled && c.mediaPath && fs.existsSync(c.mediaPath) && c.endSec > c.startSec)
+        .sort((a, b) => a.startSec - b.startSec);
+      if (!activeClips.length) return null;
+
+      // Fast path: single unedited clip starting at 0.0s with inPoint 0.0s -> use raw file directly
+      if (activeClips.length === 1 && activeClips[0].startSec <= 0.05 && activeClips[0].inPointSec <= 0.05) {
+        return { path: activeClips[0].mediaPath, name: path.basename(activeClips[0].mediaPath), isTemp: false, clipCount: 1 };
+      }
+
+      // Edited timeline (multiple clips / cuts / gaps / start offset) -> assemble exact timeline PCM WAV via FFmpeg!
+      if (onMsg) onMsg(tr(`🎙️ جاري مطابقة ${activeClips.length} مقطع صوت من التايملاين...`, `🎙️ Syncing ${activeClips.length} edited timeline clips...`));
+      const ff = requireFfmpeg();
+      const sr = 16000;
+      const totalEndSec = Math.max(...activeClips.map((c) => c.endSec));
+      const totalSamples = Math.ceil((totalEndSec + 0.25) * sr);
+      const mixBuf = Buffer.alloc(totalSamples * 2); // 16-bit mono PCM initialized to 0 (silence for gaps)
+
+      // Decode each unique source file ONCE to 16kHz mono s16le PCM, then slice every clip at exact inPointSec -> startSec!
+      const uniqueFiles = Array.from(new Set(activeClips.map((c) => c.mediaPath)));
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ml-tl-mix-"));
+      try {
+        const decodedMap = new Map();
+        for (let fi = 0; fi < uniqueFiles.length; fi++) {
+          const srcPath = uniqueFiles[fi];
+          const rawPcm = path.join(tmpDir, `src_${fi}.pcm`);
+          ML_CANCEL.check();
+          await new Promise((ok, fail) => ML_CANCEL.trackProc(cp.execFile(
+            ff, ["-v", "error", "-i", srcPath, "-vn", "-ac", "1", "-ar", String(sr), "-f", "s16le", rawPcm],
+            { windowsHide: true }, (err) => err ? fail(err) : ok()
+          )));
+          decodedMap.set(srcPath, fs.readFileSync(rawPcm));
+        }
+
+        for (const cl of activeClips) {
+          const srcBuf = decodedMap.get(cl.mediaPath);
+          if (!srcBuf) continue;
+          const srcOffset = Math.max(0, Math.round(cl.inPointSec * sr)) * 2;
+          const dstOffset = Math.max(0, Math.round(cl.startSec * sr)) * 2;
+          const durSamples = Math.max(0, Math.round((cl.endSec - cl.startSec) * sr));
+          const copyBytes = Math.min(durSamples * 2, Math.max(0, srcBuf.length - srcOffset), Math.max(0, mixBuf.length - dstOffset));
+          if (copyBytes > 0) srcBuf.copy(mixBuf, dstOffset, srcOffset, srcOffset + copyBytes);
+        }
+
+        const outWav = path.join(os.tmpdir(), `medialab_tl_voice_${Date.now()}.wav`);
+        const header = Buffer.alloc(44);
+        header.write("RIFF", 0); header.writeUInt32LE(36 + mixBuf.length, 4);
+        header.write("WAVEfmt ", 8); header.writeUInt32LE(16, 16);
+        header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+        header.writeUInt32LE(sr, 24); header.writeUInt32LE(sr * 2, 28);
+        header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34);
+        header.write("data", 36); header.writeUInt32LE(mixBuf.length, 40);
+        fs.writeFileSync(outWav, Buffer.concat([header, mixBuf]));
+        return {
+          path: outWav,
+          name: `${clipsRes.data.sequenceName || "Timeline"} (${activeClips.length} clips)`,
+          isTemp: true,
+          clipCount: activeClips.length
+        };
+      } finally {
+        try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (_) {}
+      }
+    }
+
     if (btnVoice) btnVoice.onclick = async () => {
       const inp = document.getElementById("inpVoiceFile");
       const scriptBox = document.getElementById("txtVoiceScript");
       const scriptText = scriptBox ? scriptBox.value.trim() : "";
       const original=gv("txtSrtContent");
       const pickedFile = (inp && inp.files && inp.files[0]) ? inp.files[0] : null;
+      ML_CANCEL.reset();
+      const cancelVoiceBtn = document.getElementById("btnCancelVoice");
+      const quickSaveSrtBtn = document.getElementById("btnQuickSaveVoiceSrt");
+      if (cancelVoiceBtn) cancelVoiceBtn.style.display = "inline-block";
       let file = pickedFile;
+      let tempTimelineAudioPath = "";
       if (!file) {
-        if (!hasNode) return toast(tr("اختر ملف صوت أو فيديو أولاً", "Select an audio/video file first"), true);
-        const tlRes = await evalPpro("MediaLabPPRO.getFirstMediaPathForSilence()");
-        const tlPath = tlRes && tlRes.ok && tlRes.data && tlRes.data.mediaPath ? String(tlRes.data.mediaPath).trim() : "";
-        if (!tlPath || !fs.existsSync(tlPath)) {
-          return toast(tr("ضع ملف الفويس على التايملاين (أو اختر ملفاً من الجهاز) ثم أعد المحاولة", "Place your voiceover on the Premiere timeline (or choose a file) first"), true);
+        if (!hasNode) { if (cancelVoiceBtn) cancelVoiceBtn.style.display = "none"; return toast(tr("اختر ملف صوت أو فيديو أولاً", "Select an audio/video file first"), true); }
+        try {
+          const assembled = await assembleTimelineVoiceoverWav((m) => toast(m));
+          if (assembled && assembled.path && fs.existsSync(assembled.path)) {
+            file = { path: assembled.path, name: assembled.name };
+            if (assembled.isTemp) tempTimelineAudioPath = assembled.path;
+            toast(tr("🎙️ تم تجهيز صوت التايملاين المتزامن: ", "🎙️ Synced timeline audio ready: ") + file.name);
+          }
+        } catch (_tlErr) {
+          if (ML_CANCEL.aborted || Number(gv("selVoiceAudioTrack")) >= 0) {
+            if (cancelVoiceBtn) cancelVoiceBtn.style.display = "none";
+            return toast(_tlErr.message, true);
+          }
         }
-        file = { path: tlPath, name: path.basename(tlPath) };
-        toast(tr("🎙️ تم سحب صوت التايملاين تلقائياً: ", "🎙️ Using timeline voiceover: ") + file.name);
+        if (!file) {
+          const tlRes = await evalPpro("MediaLabPPRO.getFirstMediaPathForSilence()");
+          const tlPath = tlRes && tlRes.ok && tlRes.data && tlRes.data.mediaPath ? String(tlRes.data.mediaPath).trim() : "";
+          if (!tlPath || !fs.existsSync(tlPath)) {
+            return toast(tr("ضع ملف الفويس على التايملاين (أو اختر ملفاً من الجهاز) ثم أعد المحاولة", "Place your voiceover on the Premiere timeline (or choose a file) first"), true);
+          }
+          file = { path: tlPath, name: path.basename(tlPath) };
+          toast(tr("🎙️ تم سحب صوت التايملاين تلقائياً: ", "🎙️ Using timeline voiceover: ") + file.name);
+        }
       }
       const stBadge = document.getElementById("voiceSrtStatus");
       try {
@@ -3632,7 +3818,7 @@
         const transcribe=groq?transcribeVoiceWithGroqV34:transcribeVoiceWithWhisperTiny;
         const language=gv("selVoiceLang");
         const stat=hasNode&&file.path&&fs.existsSync(file.path)?fs.statSync(file.path):file;
-        const stamp=JSON.stringify([stat.mtimeMs||stat.lastModified,stat.size,vEngine,language]);
+        const stamp=JSON.stringify([stat.mtimeMs||stat.lastModified,stat.size,vEngine,language,gv("selVoiceAudioTrack")]);
         const setVoiceProg = (pct, label, doneOk) => {
           const wrap = document.getElementById("voiceProgressWrap");
           const bar = document.getElementById("voiceProgressBar");
@@ -3683,58 +3869,110 @@
         const auto=document.getElementById("chkAutoProofreadAfterSrt");
         if(!auto || auto.checked){ setVoiceProg(96, "جاري التدقيق ومقارنة الكلام على Gemini", false); await window.__mlRunFastAiProofread("gemini"); }
         const track=currentTrack();
+        let autoSavedName = "";
+        if (hasNode && box.value.trim()) {
+          try {
+            const autoOut = path.join(getAssetsDir("SRT"), `voice_${Date.now()}.srt`);
+            fs.writeFileSync(autoOut, "\uFEFF" + box.value.trim(), "utf8");
+            if (speechTrack && speechTrack.raw === box.value.trim()) {
+              fs.writeFileSync(autoOut + ".words.json", JSON.stringify({ words: speechTrack.words, rows: speechTrack.rows }), "utf8");
+            }
+            autoSavedName = path.basename(autoOut);
+          } catch (_) {}
+        }
+        if (quickSaveSrtBtn) quickSaveSrtBtn.style.display = "block";
         setVoiceProg(100, `تم التفريغ بنجاح (${track.rows.length} سطر)`, true);
-        toast("✅ تم التفريغ بنجاح • "+track.rows.length+" سطر");
+        toast("✅ تم التفريغ بنجاح • " + track.rows.length + " سطر" + (autoSavedName ? ` (تم حفظ ${autoSavedName})` : ""));
       } catch (e) {
-        if (stBadge) stBadge.textContent = tr("خطأ","Error");
+        if (stBadge) stBadge.textContent = ML_CANCEL.aborted ? tr("تم الإلغاء","Cancelled") : tr("خطأ","Error");
         toast(e.message, true);
       } finally {
         btnVoice.disabled = false;
+        if (cancelVoiceBtn) cancelVoiceBtn.style.display = "none";
+        if (tempTimelineAudioPath) { try { fs.unlinkSync(tempTimelineAudioPath); } catch (_) {} }
       }
     };
 
+    function saveSrtWithPickerOrAuto(defaultBaseName, txt, includeWordsJson) {
+      if (!txt || !parseSrtCuesLocal(txt).length) return toast(tr("مطلوب نص SRT صالح", "Valid SRT text required"), true);
+      if (!hasNode) return toast(tr("متاح داخل بريمير فقط", "Available inside Premiere only"), true);
+      const defaultDir = getAssetsDir("SRT");
+      const defaultFile = `${defaultBaseName}_${Date.now()}.srt`;
+      let out = path.join(defaultDir, defaultFile);
+      try {
+        if (window.cep && window.cep.fs && typeof window.cep.fs.showSaveDialogEx === "function") {
+          const dlg = window.cep.fs.showSaveDialogEx(tr("حفظ ملف SRT", "Save SRT File"), defaultDir, ["srt"], defaultFile, "SRT Subtitle (*.srt)");
+          if (dlg && dlg.err === 0) {
+            if (!dlg.data) return;
+            out = String(dlg.data);
+            if (!/\.srt$/i.test(out)) out += ".srt";
+          }
+        }
+      } catch (_) {}
+      try {
+        fs.writeFileSync(out, "\uFEFF" + txt, "utf8");
+        if (includeWordsJson && speechTrack && speechTrack.raw === txt) {
+          const { words, rows } = speechTrack;
+          fs.writeFileSync(out + ".words.json", JSON.stringify({ words, rows }), "utf8");
+        }
+      } catch (e) { return toast(e.message, true); }
+      toast(tr("✅ تم حفظ ملف SRT: ", "✅ Saved SRT: ") + path.basename(out));
+      try { cp.execFile("explorer.exe", ["/select," + out]); } catch (_) {}
+    }
+
     const btnSaveSrt = document.getElementById("btnSaveSrtFile");
     if (btnSaveSrt) btnSaveSrt.onclick = () => {
-      const txt = document.getElementById("txtSrtContent").value.trim();
-      if (!txt||!parseSrtCuesLocal(txt).length) return toast("مطلوب نص SRT صالح", true);
-      if (!hasNode) return toast("متاح داخل بريمير فقط", true);
-      const out = path.join(getAssetsDir("SRT"), `subtitles_${Date.now()}.srt`);
-      try{
-        fs.writeFileSync(out,txt,"utf8");
-        if(speechTrack&&speechTrack.raw===txt){
-          const {words,rows}=speechTrack;
-          fs.writeFileSync(out+".words.json",JSON.stringify({words,rows}),"utf8");
-        }
-      }catch(e){return toast(e.message,true);}
-      toast("تم حفظ ملف SRT في: " + path.basename(out));
-      try { cp.execFile("explorer.exe", ["/select," + out]); } catch (_) {}
+      saveSrtWithPickerOrAuto("subtitles", document.getElementById("txtSrtContent").value.trim(), true);
+    };
+    const btnQuickSaveSrt = document.getElementById("btnQuickSaveVoiceSrt");
+    if (btnQuickSaveSrt) btnQuickSaveSrt.onclick = () => {
+      saveSrtWithPickerOrAuto("subtitles", document.getElementById("txtSrtContent").value.trim(), true);
     };
 
     document.getElementById("txtVoiceScript").addEventListener("input",()=>{ML_HIGHLIGHTS=ML_HIGHLIGHTS.filter(h=>!/^(auto_|exact_|script_)/.test(h.id));renderHighlightList();});
+    function autoSaveHighlightsSrtSilent() {
+      try {
+        if (!hasNode || !ML_HIGHLIGHTS.length) return "";
+        const hlDur = Math.max(1.5, Number(gv("numHlDuration")) || 4.0);
+        const act = resolveSequentialHighlightsV47(ML_HIGHLIGHTS.filter((h) => h.enabled && h.text && h.text.trim()), hlDur);
+        if (!act.length) return "";
+        const out = path.join(getAssetsDir("SRT"), `highlights_${Date.now()}.srt`);
+        fs.writeFileSync(out, "\uFEFF" + cuesToSrtStr(act), "utf8");
+        return path.basename(out);
+      } catch (_) { return ""; }
+    }
+
     const btnExt = document.getElementById("btnExtractHighlights");
     if (btnExt) btnExt.onclick = () => {
       const cues = parseSrtCuesLocal(document.getElementById("txtSrtContent").value);
       if (!cues.length) return toast("أضف نص SRT أو فرّغ ملف صوت أولاً", true);
       ML_HIGHLIGHTS = extractLocalHighlightsFromCues(cues, Number(gv("numHlDuration")) || 4.0);
       renderHighlightList();
-      toast(`تم استخراج ${ML_HIGHLIGHTS.length} كابشن مميز!`);
+      const savedNm = autoSaveHighlightsSrtSilent();
+      toast(`تم استخراج ${ML_HIGHLIGHTS.length} كابشن مميز!` + (savedNm ? ` (حُفظ ${savedNm})` : ""));
     };
 
     const btnExtAi = document.getElementById("btnExtractHighlightsAi");
     if (btnExtAi) btnExtAi.onclick = async () => {
       const cues = parseSrtCuesLocal(document.getElementById("txtSrtContent").value);
       if (!cues.length) return toast("أضف نص SRT أو فرّغ ملف صوت أولاً", true);
+      ML_CANCEL.reset();
+      const cancelHlBtn = document.getElementById("btnCancelHighlights");
+      if (cancelHlBtn) cancelHlBtn.style.display = "inline-block";
       try {
         btnExtAi.disabled = true;
         toast("جاري استخراج الكابشن المميز من النص...");
         ML_HIGHLIGHTS = await extractHighlightsWithGeminiAI(cues);
         renderHighlightList();
+        const savedNm = autoSaveHighlightsSrtSilent();
         setHighlightProgressV35(100, `✅ تم استخراج ${ML_HIGHLIGHTS.length} كابشن مميز`);
-        toast(`تم استخراج ${ML_HIGHLIGHTS.length} كابشن مميز بالذكاء الاصطناعي!`);
+        toast(`✅ تم استخراج ${ML_HIGHLIGHTS.length} كابشن مميز!` + (savedNm ? ` (حُفظ ${savedNm})` : ""));
       } catch (e) {
+        if (ML_CANCEL.aborted) setHighlightProgressV35(0, "⛔ تم الإلغاء");
         toast(e.message, true);
       } finally {
         btnExtAi.disabled = false;
+        if (cancelHlBtn) cancelHlBtn.style.display = "none";
       }
     };
 
@@ -4360,6 +4598,9 @@
       if(pending)return;
       const original=box.value.trim();
       if(!original)return toast("أضف نص SRT أولاً",true);
+      ML_CANCEL.reset();
+      const cancelProofBtn = document.getElementById("btnCancelProof");
+      if (cancelProofBtn) cancelProofBtn.style.display = "inline-block";
       pending=true;
       buttons.forEach(b=>b.disabled=true);
       try{
@@ -4388,6 +4629,7 @@
         const workerCount=Math.min(total, Math.max(2, Math.min(4, keyPoolSize*2)));
         async function worker(){
           while(next<words.length){
+            ML_CANCEL.check();
             const at=next;next+=step;
             const input=words.slice(at,at+step).map(w=>w.word);
             const refBlock=pickScriptRef(input);
@@ -4415,7 +4657,7 @@
         setProofreadProgressV35(100,label,true);
         toast(label,!!failed);
       }catch(e){toast(e.message,true);}
-      finally{pending=false;buttons.forEach(b=>b.disabled=false);}
+      finally{pending=false;buttons.forEach(b=>b.disabled=false); if (cancelProofBtn) cancelProofBtn.style.display = "none";}
     }
     undo.onclick=()=>{
       if(!proofUndo||box.value!==proofUndo.after)return toast("اتغير النص بعد التدقيق، التراجع ممكن يمسح تعديلاتك.",true);
@@ -4714,7 +4956,7 @@ ${clipsXml}
     if (btnHlSrt) btnHlSrt.addEventListener("click", () => {
       const act = getActiveHl();
       if (!act.length) return toast("استخرج الكابشن المميز أولاً", true);
-      saveTextFileLocal(`medialab_highlights_${Date.now()}.srt`, cuesToSrtStr(act));
+      saveSrtWithPickerOrAuto("medialab_highlights", cuesToSrtStr(act), false);
     });
     const btnHlAss = document.getElementById("btnExportHlAss");
     if (btnHlAss) btnHlAss.addEventListener("click", () => {
@@ -4727,6 +4969,10 @@ ${clipsXml}
         return `Dialogue: 0,${fmtAss(h.start)},${fmtAss(h.end)},Default,,0,0,0,,{\\c${c}}${h.text}`;
       }).join("\n");
       saveTextFileLocal(`medialab_highlights_${Date.now()}.ass`, header + evs);
+    });
+    ["btnCancelVoice", "btnCancelProof", "btnCancelHighlights", "btnCancelGfxRender"].forEach((cid) => {
+      const cel = document.getElementById(cid);
+      if (cel) cel.addEventListener("click", () => ML_CANCEL.cancel());
     });
     const btnHlXml = document.getElementById("btnExportHlXml");
     if (btnHlXml) btnHlXml.addEventListener("click", () => {
@@ -5672,6 +5918,7 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language,scriptHint) {
     const _arPrompt = (scriptHint && String(scriptHint).trim()) ? String(scriptHint).replace(/\s+/g, " ").trim().slice(0, 220) : (lang === "ar" ? "ترجمة عربية فصحى واضحة ودقيقة إملائياً مع الحفاظ على جميع العناوين والفقرات وعلامات الترقيم." : "");
     for(const model of ["whisper-large-v3","whisper-large-v3-turbo"]){
       for(const key of keys){
+        if (window.__mlCancel) window.__mlCancel.check();
         const fd=new FormData();
         fd.append("file",blob,name);
         fd.append("model",model);
@@ -5687,7 +5934,21 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language,scriptHint) {
           const data=await res.json();
           if(!res.ok){error=data.error?.message||String(res.status);continue;}
           const words=(data.words||[]).filter(w=>w.word&&Number.isFinite(w.start));
-          const segments=(data.segments||[]).filter(x=>x.text&&x.end>x.start);
+          const _hallucRe = /^(?:\s*(?:ترجمة\s+نانسي\s+قنقر|ترجمة\s+[\u0600-\u06FF]+(?:\s+[\u0600-\u06FF]+)?|امارا\.?org|amara\.org|subtitles\s+by\b.*|thank\s+you\s+for\s+watching\.?|thanks\s+for\s+watching\.?|شكراً\s+للمشاهدة\.?|شكرا\s+للمشاهدة\.?|اشتركوا\s+في\s+القناة\.?)\s*)$/i;
+          const badRanges = [];
+          const segments = (data.segments || []).filter((x) => {
+            if (!x || !x.text || !(x.end > x.start)) return false;
+            const txt = String(x.text).trim();
+            const isHalluc = _hallucRe.test(txt) || (typeof x.no_speech_prob === "number" && x.no_speech_prob > 0.78 && (x.end - x.start) < 2.0);
+            if (isHalluc) { badRanges.push([x.start - 0.05, x.end + 0.05]); return false; }
+            return true;
+          });
+          if (badRanges.length) {
+            for (let wi = words.length - 1; wi >= 0; wi--) {
+              const ws = words[wi].start;
+              if (badRanges.some(([a, b]) => ws >= a && ws <= b)) words.splice(wi, 1);
+            }
+          }
           const expected=String(data.text||segments.map(x=>x.text).join(" ")).trim().split(/\s+/).filter(Boolean);
           if(!words.length&&!segments.length&&!expected.length)return [];
           let entries=words.map((w,i)=>({...w,end:w.end>w.start?w.end:(words[i+1]?.start||w.start+.12),estimated:!(w.end>w.start)}));
@@ -5743,41 +6004,127 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language,scriptHint) {
     }
     const pcm=path.join(dir,"mono.pcm");
     if(onStatus)onStatus("تجهيز الصوت…");
-    await new Promise((ok,fail)=>cp.execFile(requireFfmpeg(),["-v","error","-i",input,"-vn","-ac","1","-ar","16000","-f","s16le",pcm],{windowsHide:true},err=>err?fail(err):ok()));
+    if (window.__mlCancel) window.__mlCancel.check();
+    await new Promise((ok,fail)=>{ const p = cp.execFile(requireFfmpeg(),["-v","error","-i",input,"-vn","-ac","1","-ar","16000","-f","s16le",pcm],{windowsHide:true},err=>err?fail(err):ok()); if (window.__mlCancel) window.__mlCancel.trackProc(p); });
     const length=fs.statSync(pcm).size;
     fd=fs.openSync(pcm,"r");
-    // Sample positions in 16 kHz mono s16. Prefer the quietest 80 ms near each five-minute cut.
-    const rate=32000,parts=[];
-    for(let pos=0;pos<length;){
-      let end=Math.min(length,pos+rate*120);
-      if(end<length){
-        const tail=Buffer.alloc(rate*5);
-        fs.readSync(fd,tail,0,tail.length,end-tail.length);
-        let low=Infinity,cut=0;
-        for(let i=0;i+2560<=tail.length;i+=640){
-          let energy=0;
-          for(let j=i;j<i+2560;j+=8)energy+=Math.abs(tail.readInt16LE(j));
-          if(energy<=low){low=energy;cut=i+1280;}
-        }
-        end+=cut-tail.length;
-      }
-      parts.push([pos,end]);pos=end;
+    // Pack speech-only islands into ~120s super-chunks (strips all >=1.8s silences to save Groq RPM & audio-seconds quota, then maps every word back to exact timeline ms!)
+    const rate=32000, frameBytes=640; // 20ms at 16kHz s16le
+    const fullPcm=fs.readFileSync(pcm);
+    const totalFrames=Math.floor(fullPcm.length/frameBytes);
+    const loudMask=new Uint8Array(totalFrames);
+    for(let f=0;f<totalFrames;f++){
+      const off=f*frameBytes;
+      let sum=0, n=0;
+      for(let j=off;j<off+frameBytes;j+=4){ sum+=Math.abs(fullPcm.readInt16LE(j)); n++; }
+      if(n>0 && (sum/n)>=160) loudMask[f]=1; // ~ -46 dB speech threshold
     }
+    const rawIslands=[];
+    for(let f=0;f<totalFrames;){
+      if(!loudMask[f]){ f++; continue; }
+      let e=f+1;
+      while(e<totalFrames && loudMask[e]) e++;
+      rawIslands.push([f,e]);
+      f=e;
+    }
+    const minGapFrames=90; // 1.8s
+    const mergedIslands=[];
+    for(const [a,b] of rawIslands){
+      if(mergedIslands.length && (a-mergedIslands[mergedIslands.length-1][1])<minGapFrames) mergedIslands[mergedIslands.length-1][1]=b;
+      else mergedIslands.push([a,b]);
+    }
+    // Atomic speech slices (sub-splitting any continuous speech > 120s at quietest 80ms)
+    const atomicSlices=[];
+    for(const [fa,fb] of mergedIslands){
+      if((fb-fa)<12) continue;
+      const padA=Math.max(0,(fa-2)*frameBytes);
+      const padB=Math.min(length,(fb+3)*frameBytes);
+      for(let pos=padA;pos<padB;){
+        let end=Math.min(padB,pos+rate*120);
+        if(end<padB){
+          const tailLen=Math.min(rate*5,end-pos);
+          const tailStart=end-tailLen;
+          let low=Infinity,cut=0;
+          for(let i=0;i+2560<=tailLen;i+=640){
+            let energy=0;
+            for(let j=tailStart+i;j<tailStart+i+2560;j+=8)energy+=Math.abs(fullPcm.readInt16LE(j));
+            if(energy<=low){low=energy;cut=i+1280;}
+          }
+          end=tailStart+cut;
+        }
+        atomicSlices.push([pos,end]);
+        pos=end;
+      }
+    }
+    if(!atomicSlices.length && length>0) atomicSlices.push([0,Math.min(length,rate*120)]);
+
+    // Pack multiple speech islands into ~120s super-chunks with 0.36s silence separator between islands
+    const sepBytes=Math.round(0.36*rate); // 0.36s clean pause between packed islands
+    const maxPackBytes=rate*120;
+    const superChunks=[];
+    let curGroup=[], curBytes=0;
+    for(const sl of atomicSlices){
+      const slBytes=sl[1]-sl[0];
+      const addBytes=(curGroup.length?sepBytes:0)+slBytes;
+      if(curGroup.length && curBytes+addBytes>maxPackBytes){
+        superChunks.push(curGroup);
+        curGroup=[sl]; curBytes=slBytes;
+      } else {
+        curGroup.push(sl); curBytes+=addBytes;
+      }
+    }
+    if(curGroup.length) superChunks.push(curGroup);
+
     let cursor=0,done=0,failure;
     const results=[];
     async function worker(){
-      while(cursor<parts.length&&!failure){
-        const idx=cursor++,[start,end]=parts[idx],size=end-start;
+      while(cursor<superChunks.length&&!failure){
+        if (window.__mlCancel && window.__mlCancel.aborted) { failure = new Error("⛔ تم إلغاء التفريغ."); break; }
+        const idx=cursor++, group=superChunks[idx];
         try{
-          const wav=Buffer.alloc(44+size);
-          wav.write("RIFF");wav.writeUInt32LE(36+size,4);wav.write("WAVEfmt ",8);wav.writeUInt32LE(16,16);
+          let totalBytes=0;
+          const mapSegs=[]; // { pStart, pEnd, rStart, rEnd } in seconds
+          for(let gi=0;gi<group.length;gi++){
+            if(gi>0) totalBytes+=sepBytes;
+            const [sA,sB]=group[gi];
+            const lenB=sB-sA;
+            mapSegs.push({ pStart:totalBytes/rate, pEnd:(totalBytes+lenB)/rate, rStart:sA/rate, rEnd:sB/rate });
+            totalBytes+=lenB;
+          }
+          const wav=Buffer.alloc(44+totalBytes); // zero-filled -> separators are pure silence
+          wav.write("RIFF");wav.writeUInt32LE(36+totalBytes,4);wav.write("WAVEfmt ",8);wav.writeUInt32LE(16,16);
           wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(16000,24);wav.writeUInt32LE(rate,28);
-          wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(size,40);
-          if(fs.readSync(fd,wav,44,size,start)!==size)throw Error("تعذّرت قراءة الصوت كاملًا");
-          const raw=await send(new Blob([wav],{type:"audio/wav"}),"speech.wav",0,size/rate);
-          const audio=new Int16Array(wav.buffer,wav.byteOffset+44,size/2);
-          results[idx]=MLTiming.refineStarts(raw,audio,1/32768).map(w=>({...w,start:w.start+start/rate,end:w.end+start/rate}));
-          if(onStatus)onStatus("Groq • "+(++done)+"/"+parts.length);
+          wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(totalBytes,40);
+          let writeOff=44;
+          for(let gi=0;gi<group.length;gi++){
+            if(gi>0) writeOff+=sepBytes;
+            const [sA,sB]=group[gi];
+            fullPcm.copy(wav,writeOff,sA,sB);
+            writeOff+=(sB-sA);
+          }
+          const raw=await send(new Blob([wav],{type:"audio/wav"}),"speech.wav",0,totalBytes/rate);
+          const audio=new Int16Array(wav.buffer,wav.byteOffset+44,totalBytes/2);
+          const refined=MLTiming.refineStarts(raw,audio,1/32768);
+          const mapToReal=(pt)=>{
+            for(const seg of mapSegs){
+              if(pt<=seg.pEnd+0.02){
+                const clamped=Math.max(seg.pStart,Math.min(seg.pEnd,pt));
+                return seg.rStart+(clamped-seg.pStart);
+              }
+            }
+            const last=mapSegs[mapSegs.length-1];
+            return last.rEnd;
+          };
+          results[idx]=refined.map(w=>{
+            const rs=mapToReal(w.start);
+            let re=mapToReal(w.end);
+            // Keep word inside the same speech island (never bridge across a real 5s timeline gap!)
+            const host=mapSegs.find(seg=>rs>=seg.rStart-0.02 && rs<=seg.rEnd+0.02);
+            if(host && re>host.rEnd) re=host.rEnd;
+            if(re<=rs) re=rs+0.06;
+            return {...w,start:rs,end:re};
+          });
+          if(onStatus)onStatus("Groq • "+(++done)+"/"+superChunks.length);
         }catch(e){failure=e;}
       }
     }
