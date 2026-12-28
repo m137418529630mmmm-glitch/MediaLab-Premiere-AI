@@ -320,11 +320,13 @@ function photoScene(c,W,H,arr,t,caption,n,id,bgIdx){
  const ink="#172329",paper="#f2e5cc",gold="#ffbb62",bright="#fff8e9";
  const enter=ease(t/.25);
  const paint=(i,x,y,w,h,fit=false)=>image(c,arr[i],x,y,w,h,t,i,fit);
+ const hasCustomBg = (bgIdx != null && Number(bgIdx) >= 0 && Number(bgIdx) < 8);
  const drawAnimBg=(fallbackIdx)=>{
-   const idx = (bgIdx != null && Number(bgIdx) >= 0) ? Number(bgIdx) : fallbackIdx;
+   const idx = hasCustomBg ? Number(bgIdx) : fallbackIdx;
    if(idx >= 0 && idx < 8){ background(c,1600,900,t,idx); return true; }
    return false;
  };
+ const bgOr=(fn)=>{ if(hasCustomBg){ background(c,1600,900,t,Number(bgIdx)); } else { fn(); } };
  const adaptBox=(photo,maxW,maxH)=>{
    if(photo && photo.w > 0 && photo.h > 0){
      const ar = Math.max(0.55, Math.min(2.1, photo.w / photo.h));

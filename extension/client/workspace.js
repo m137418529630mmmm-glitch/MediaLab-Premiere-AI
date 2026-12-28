@@ -8,7 +8,7 @@ const tasks=[
  ["timing","srt",2,"توقيت وتصدير","Timing & export","vtt txt xml إزاحة ضبط"],
  ["titles","gfx",-1,"تصميم العناوين","Title designer","كتابة titles animated lower thirds موشن"],
  ["likesub","lib",-1,"الاشتراك","Subscribe","like لايك سبسكرايب جرس"],
- ["photos","lib",-1,"قوالب الصور","Photo layouts","صور ألبوم collage"],
+ ["photos","lib",-1,"قوالب صور وفيديوهات","Photo & Video layouts","صور فيديو ألبوم collage video"],
  ["background","lib",-1,"الخلفيات","Backgrounds","خلفية متحركة loop"],
  ["transition","lib",-1,"انتقالات شفافة","Overlay transitions","wipe cuts"],
  ["cuts","fx",0,"انتقالات بريمير","Premiere transitions","filmimpact premiere"],
@@ -140,11 +140,7 @@ window.addEventListener("load",()=>{
  const filename=document.createElement("span");filename.className="ml-muted";
  choose.after(filename);choose.addEventListener("change",()=>filename.textContent=choose.files[0]?.name||"");
  gfx.append($("gfxSrtSyncCard"));
- const short=document.createElement("button");short.type="button";short.className="btn btn-full btn-soft";
- short.onclick=()=>go("proof");$("btnTranscribeVoice").closest(".ml-card").append(short);
- bindings.push([short,"textContent",["مراجعة الترجمة والتدقيق","Review subtitles"]]);
- const next=document.createElement("button");next.className="btn btn-full btn-soft";next.onclick=()=>go("timing");$("btnSaveSrtFile").closest(".ml-card").append(next);
- bindings.push([next,"textContent",["تقسيم السطور والتصدير","Timing & export"]]);
+ // Removed redundant navigation jump buttons for cleaner UI
  const original=tasks.find(t=>t[0]===last);current=original?last:"voice";window.mlLanguage(document.documentElement.lang);
 });
 })();

@@ -2776,11 +2776,46 @@ if (isAudioOnly) {
       var seq = app.project.activeSequence;
       var fps = 30;
       var playheadSec = 0;
+      var seqW = 1920, seqH = 1080;
       var items = [];
+      var readMotion = function(clip) {
+        var m = { scale: 100, posX: 0.5, posY: 0.5 };
+        try {
+          if (!clip || !clip.components) return m;
+          for (var ci = 0; ci < clip.components.numItems; ci++) {
+            var comp = clip.components[ci];
+            if (!comp) continue;
+            var cn = String(comp.displayName || comp.matchName || "").toLowerCase();
+            if (cn.indexOf("motion") !== -1 || cn.indexOf("adbe motion") !== -1) {
+              for (var pi = 0; pi < comp.properties.numItems; pi++) {
+                var pr = comp.properties[pi];
+                if (!pr) continue;
+                var pn = String(pr.displayName || "").toLowerCase();
+                if (pn === "scale" || pn === "scale height") {
+                  var sv = Number(pr.getValue());
+                  if (sv > 0) m.scale = sv;
+                } else if (pn === "position") {
+                  var pv = pr.getValue();
+                  if (pv && pv.length >= 2) {
+                    m.posX = Number(pv[0]);
+                    m.posY = Number(pv[1]);
+                  }
+                }
+              }
+              break;
+            }
+          }
+        } catch (_) {}
+        return m;
+      };
       if (seq) {
         try {
           var tpf = Number(seq.timebase);
           if (tpf > 0) fps = Math.round((254016000000 / tpf) * 100) / 100;
+        } catch (_) {}
+        try {
+          seqW = Number(seq.frameSizeHorizontal) || 1920;
+          seqH = Number(seq.frameSizeVertical) || 1080;
         } catch (_) {}
         try { playheadSec = Number(seq.getPlayerPosition().seconds) || 0; } catch (_) {}
         for (var v = seq.videoTracks.numTracks - 1; v >= 0; v--) {
@@ -2791,11 +2826,17 @@ if (isAudioOnly) {
             var mp = "";
             try { if (cl.projectItem && cl.projectItem.getMediaPath) mp = String(cl.projectItem.getMediaPath() || ""); } catch (_) {}
             if (!mp) continue;
+            var mot = readMotion(cl);
             items.push({
               source: "timeline_selected",
               name: String(cl.name || ""),
               mediaPath: mp,
               trackIndex: v,
+              motionScale: mot.scale,
+              motionPosX: mot.posX,
+              motionPosY: mot.posY,
+              seqW: seqW,
+              seqH: seqH,
               startSec: Number(cl.start.seconds) || 0,
               endSec: Number(cl.end.seconds) || 0,
               durationSec: Math.max(0.1, (Number(cl.end.seconds) || 0) - (Number(cl.start.seconds) || 0)),

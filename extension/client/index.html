@@ -8,13 +8,13 @@
   <link rel="stylesheet" href="./fonts/type.css" />
   <script src="./lib/CSInterface.js"></script>
   <link rel="stylesheet" href="./workspace.css"/>
-</head>
+<style>button:disabled, .btn:disabled { opacity: 0.38 !important; cursor: not-allowed !important; filter: grayscale(0.4); } .photo-slot-chip.active-edit { border: 2px solid #22c55e !important; box-shadow: 0 0 0 2px rgba(34,197,94,0.35); }</style></head>
 <body>
   <header class="ml-header">
     <div class="ml-topbar">
       <div class="ml-brand">
         <img src="./assets/medialab-logo.png" alt="MediaLab Publishing" />
-        <span class="ml-brand-badge">PPRO AI v1.0.30</span>
+        <span class="ml-brand-badge">PPRO AI v1.0.31</span>
       </div>
       <div class="ml-topbar-actions">
         <button type="button" id="switchLang" class="btn">EN</button>
@@ -22,7 +22,7 @@
           <span class="status-dot"></span>
           <span id="bridgeStatusText">Bridge Ready</span>
         </span>
-        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.30)">🔄</button>
+        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.31)">🔄</button>
         <button id="btnRefreshPpro" class="btn btn-icon" title="Refresh Premiere Project Info">↻</button>
         <button id="btnOpenSettings" class="btn btn-icon" title="Settings">⚙</button>
       </div>
@@ -535,7 +535,7 @@
           </div>
         </div>
         <button id="btnTranscribeVoice" class="btn btn-primary btn-full" data-i18n="voice_btn">تفريغ الصوت</button>
-        <button type="button" id="btnQuickSaveVoiceSrt" class="btn btn-soft btn-full" style="display:none;margin-top:6px;">💾 حفظ ملف SRT الناتج</button>
+        
           </div>
         </div>
         <div id="voiceEngineHint" class="ml-muted">يُفرّغ الصوت بدقة ثم يُدقّق النص تلقائياً بمطابقته مع الإسكريبت عبر Gemini.</div>
@@ -548,11 +548,11 @@
           <span id="srtInfo" class="ml-brand-badge">0 cues</span>
         </div>
         <div class="form-row">
-          <label class="ml-label">SRT file path</label>
-          <div style="display:flex;gap:6px;">
-            <input type="text" id="txtSrtPath" placeholder="D:\subtitles\video.srt" />
-            <button id="btnBrowseSrt" class="btn btn-soft">Browse</button>
-            <button id="btnLoadSrt" class="btn">Load</button>
+          <label class="ml-label">رفع ملف SRT أو الاسكريبت (للتدقيق ومراجعة التصنيف)</label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <input type="text" id="txtSrtPath" placeholder="D:\subtitles\video.srt" style="flex:1;min-width:120px;" />
+            <button type="button" id="btnBrowseSrt" class="btn btn-soft">📄 رفع SRT</button>
+            <button type="button" id="btnProofUploadScript" class="btn btn-soft" title="ارفع ملف الاسكريبت (.docx أو .txt) حتى لو الفقرات مشقلبة">📘 رفع اسكريبت</button>
           </div>
         </div>
         <div class="form-row">
@@ -896,7 +896,7 @@
       <div id="libPanePhotos" class="sub-pane">
         <div class="ml-card">
           <div class="ml-card-header">
-            <span class="ml-card-title">قوالب عرض الصور</span>
+            <span class="ml-card-title">قوالب صور وفيديوهات</span>
             <span id="photoCountBadge" class="ml-brand-badge">0 / 1 صور</span>
           </div>
           <div class="ml-muted" style="margin-bottom:8px;">
@@ -922,13 +922,10 @@
             </label>
             <button type="button" id="btnPhotoPasteClip" class="btn btn-primary">📋 لصق صورة (Ctrl+V)</button>
           </div>
-          <div class="form-grid-2" style="margin-bottom:6px;">
-            <button type="button" id="btnPhotoGrabPremiere" class="btn btn-soft" style="font-size:11px;">📸 سحب المحدد من بريمير</button>
-            <button type="button" id="btnPhotoCaptureFrame" class="btn btn-soft" style="font-size:11px;">🎞 التقاط لقطة من المؤشر</button>
-          </div>
+
 
           <div id="photoSlotsBar" class="photo-slots-bar">
-            <div class="photo-slot-empty">اضغط "📂 تحميل صور" أو "📸 سحب المحدد من بريمير" أو "📋 لصق صورة"</div>
+            <div class="photo-slot-empty">اضغط "📂 تحميل صور" أو "📋 لصق صورة" — أو حدد كليب/صورة على التايملاين واضغط "تطبيق القالب على المحدد"</div>
           </div>
 
           <div class="photo-preview-wrap" style="position:relative;">
@@ -936,7 +933,7 @@
           </div>
           <div id="photoAdjustBar" style="margin:6px 0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,0.02);font-size:11px;">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-              <span style="font-weight:700;color:var(--text-main);">🎯 تظبيط الصورة جوه الفريم (أو اسحب بالماوس فوق المعاينة)</span>
+              <span id="photoActiveLabel" style="font-weight:700;color:var(--text-main);">🎯 تظبيط الصورة #1 جوه الفريم (اضغط على أي صورة فوق لتعديلها)</span>
               <button type="button" id="btnPhotoResetPan" class="btn btn-soft" style="padding:2px 6px;font-size:10px;">إعادة ضبط</button>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;align-items:center;">
@@ -989,7 +986,7 @@
 
           <div class="form-grid-2">
             <button type="button" id="btnRenderPhotoTpl" class="btn btn-primary">🎬 إدراج قالب الصور على التايم لاين</button>
-            <button type="button" id="btnRenderVideoTpl" class="btn btn-soft" title="تطبيق الفريم والخلفية المتحركة على كليب الفيديو المحدد على التايملاين">🎥 تطبيق القالب على كليب الفيديو المحدد</button>
+            <button type="button" id="btnRenderVideoTpl" class="btn btn-soft" title="تطبيق الفريم والخلفية المتحركة على الكليب أو الصورة المحددة على التايملاين مع الحفاظ على الأبعاد والزوم">🎬 تطبيق القالب على الكليب أو الصورة المحددة</button>
             <button type="button" id="btnClearPhotoSlots" class="btn">🗑 مسح الصور</button>
           </div>
         </div>
@@ -1324,7 +1321,7 @@
   </div>
 
   <div id="toast" class="ml-toast"></div>
-  <script src="./api-config.js?v=1.0.30"></script>
+  <script src="./api-config.js?v=1.0.31"></script>
   <script src="./timing.js"></script>
   <script src="./graphics-engine.js"></script>
   <script src="./transitions-engine.js"></script>
@@ -1332,6 +1329,6 @@
   <script src="./editorial.js"></script>
   <script src="./language.js"></script>
   <script src="./workspace.js"></script>
-  <script src="./app.js?v=1.0.30"></script>
+  <script src="./app.js?v=1.0.31"></script>
 </body>
 </html>
