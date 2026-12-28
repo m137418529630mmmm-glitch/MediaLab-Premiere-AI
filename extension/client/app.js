@@ -2271,8 +2271,8 @@
   };
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
-    const ac = (getSettings().alphaCodec || "prores4444");
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.31-exact-"+ac,...parts])).digest("hex").slice(0,24);
+    const ac = (getSettings().alphaCodec || "qpng");
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.32-exact-"+ac,...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2313,11 +2313,11 @@
     if (skip) vfParts.push("loop=loop="+skip+":size=1:start="+first+",setpts=N/("+fps+"*TB)");
     const filter = vfParts.length ? ["-vf", vfParts.join(","), ...(skip ? ["-frames:v", String(frames)] : [])] : [];
     const ctx = canvas.getContext("2d", {willReadFrequently:true});
-    const alphaCodec = (getSettings().alphaCodec || "prores4444");
+    const alphaCodec = (getSettings().alphaCodec || "qpng");
     const codec = alpha
       ? (alphaCodec === "qpng"
         ? ["-c:v","png","-pix_fmt","rgba","-compression_level","1"]
-        : ["-c:v","prores_ks","-profile:v","4444","-qscale:v","11","-pix_fmt","yuva444p10le","-alpha_bits","8","-vendor","apl0","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709"])
+        : ["-c:v","prores_ks","-profile:v","4444","-qscale:v","4","-mbs_per_slice","8","-pix_fmt","yuva444p10le","-alpha_bits","16","-vendor","apl0","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709"])
       : ["-c:v","libx264","-pix_fmt","yuv420p","-preset","ultrafast","-tune","fastdecode","-crf","20","-g",String(Math.round(fps))];
     ML_CANCEL.check();
     const ff = ML_CANCEL.trackProc(cp.spawn(bin, ["-y","-v","error","-f","rawvideo","-pix_fmt","rgba","-s", W+"x"+H,
@@ -2630,7 +2630,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.31";
+        const CUR_VER = "1.0.32";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -2708,7 +2708,7 @@
       _blankKeyField("keyOtherAi", "AI");
       document.getElementById("txtFfmpegPath").value = _rawSaved.ffmpegPath || "ffmpeg";
       const _selAc = document.getElementById("selAlphaCodec");
-      if (_selAc) _selAc.value = _rawSaved.alphaCodec || "prores4444";
+      if (_selAc) _selAc.value = _rawSaved.alphaCodec || "qpng";
       const _selPad = document.getElementById("selTitleHoldPad");
       if (_selPad) _selPad.value = _rawSaved.titleHoldPadSec !== undefined ? String(_rawSaved.titleHoldPadSec) : "8";
       const _secKeys = document.getElementById("apiKeysSecretSection");
@@ -2747,7 +2747,7 @@
         keyFreesound: document.getElementById("keyFreesound").value.trim() || _rawSaved.keyFreesound || "",
         keyPixabay: document.getElementById("keyPixabay").value.trim() || _rawSaved.keyPixabay || "",
         ffmpegPath: document.getElementById("txtFfmpegPath").value.trim() || "ffmpeg",
-        alphaCodec: (document.getElementById("selAlphaCodec") ? document.getElementById("selAlphaCodec").value : "") || _rawSaved.alphaCodec || "prores4444",
+        alphaCodec: (document.getElementById("selAlphaCodec") ? document.getElementById("selAlphaCodec").value : "") || _rawSaved.alphaCodec || "qpng",
         titleHoldPadSec: document.getElementById("selTitleHoldPad") ? Number(document.getElementById("selTitleHoldPad").value) : (_rawSaved.titleHoldPadSec !== undefined ? Number(_rawSaved.titleHoldPadSec) : 8)
       });
       document.getElementById("settingsModal").classList.remove("open");
@@ -3561,6 +3561,8 @@
       text = text.replace(/^(?:person|people|name|برسون|بيرسون|شخص|شخصية|الاسم|اسم|number|numbers|نمبر|رقم|أرقام|price|prices|سعر|مبلغ|measurement|قياس|place|brand|مكان|علامة|key_concept|section_heading)[\s:：\-–—|]+/gi, "");
       text = text.replace(/^["'«“‘.,،؛:!؟…\-–—•()\[\]]+|["'»”’.,،؛:!؟…\-–—•()\[\]]+$/g, "").trim();
     }
+    const _oG=(text.match(/«/g)||[]).length, _cG=(text.match(/»/g)||[]).length;
+    if (_oG !== _cG) text = text.replace(/[«»]/g, "").trim();
     return text;
   }
 
@@ -4146,7 +4148,7 @@
       }
     };
 
-    function saveSrtWithPickerOrAuto(defaultBaseName, txt, includeWordsJson) {
+    window.saveSrtWithPickerOrAuto = function saveSrtWithPickerOrAuto(defaultBaseName, txt, includeWordsJson) {
       if (!txt || !parseSrtCuesLocal(txt).length) return toast(tr("مطلوب نص SRT صالح", "Valid SRT text required"), true);
       if (!hasNode) return toast(tr("متاح داخل بريمير فقط", "Available inside Premiere only"), true);
       const defaultDir = getAssetsDir("SRT");
@@ -5209,7 +5211,7 @@ ${clipsXml}
     if (btnHlSrt) btnHlSrt.addEventListener("click", () => {
       const act = getActiveHl();
       if (!act.length) return toast("استخرج الكابشن المميز أولاً", true);
-      saveSrtWithPickerOrAuto("medialab_highlights", cuesToSrtStr(act), false);
+      (window.saveSrtWithPickerOrAuto ? window.saveSrtWithPickerOrAuto("medialab_highlights", cuesToSrtStr(act), false) : saveTextFileLocal(`medialab_highlights_${Date.now()}.srt`, cuesToSrtStr(act)));
     });
     const btnHlAss = document.getElementById("btnExportHlAss");
     if (btnHlAss) btnHlAss.addEventListener("click", () => {
@@ -6079,8 +6081,9 @@ ${clipsXml}
         });
         if (bar) bar.style.width = "100%";
         const insertSec = Number(vid.startSec);
+        const srcTrack = Math.max(0, Number(vid.trackIndex) || 0);
         const res = Number.isFinite(insertSec) && vid.source === "timeline_selected"
-          ? await evalPpro(`MediaLabPPRO.insertMediaAtTime(${JSON.stringify(outMp4)}, ${insertSec}, ${targetTrack}, false, ${dur})`)
+          ? await evalPpro(`MediaLabPPRO.replaceClipInPlace(${JSON.stringify(outMp4)}, ${srcTrack}, ${insertSec}, ${dur})`)
           : await evalPpro(`MediaLabPPRO.importAndInsertMedia(${JSON.stringify(outMp4)}, ${targetTrack}, true, false, ${dur})`);
         setTimeout(() => { if (bar) bar.style.width = "0%"; }, 1000);
         if (res && res.ok) toast(`✅ تم تطبيق القالب على ${isStill ? "الصورة" : "الفيديو"} مع الحفاظ على الأبعاد بنجاح!`);

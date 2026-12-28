@@ -161,15 +161,34 @@ function refineEnvelope(rows,rms,peak){
    if(/[0-9٠-٩۰-۹]/.test(before+after))return before===after;
    return near(norm(before),norm(after)) || local(before)===after;
  }
+ function cleanSpanText(s){
+   let t=String(s||"").replace(/^[.,،؛:!؟…\-–—•"«»'()]+|[.,،؛:!؟…\-–—•"«»'()]+$/g,"").trim();
+   // Strip unbalanced guillemets/quotes
+   const openG=(t.match(/«/g)||[]).length, closeG=(t.match(/»/g)||[]).length;
+   if(openG!==closeG) t=t.replace(/[«»]/g,"").trim();
+   return t;
+ }
  function sequence(items,duration){
-   const ordered=items.filter(h=>Number.isFinite(+h.start)&&h.text).map(h=>({...h,start:ms(Math.max(0,+h.start))})).sort((a,b)=>a.start-b.start);
+   const ordered=items.filter(h=>Number.isFinite(+h.start)&&h.text).map(h=>({...h,start:ms(Math.max(0,+h.start)),text:cleanSpanText(h.text)})).filter(h=>h.text).sort((a,b)=>a.start-b.start||(b.priority||0)-(a.priority||0));
    const kept=[];
    for(const h of ordered){
-     if(h.text)h.text=String(h.text).replace(/^[.,،؛:!؟…\-–—•"«»'()]+|[.,،؛:!؟…\-–—•"«»'()]+$/g,"").trim();
-     if(!h.text)continue;
+     const isTitle=h.type==="section_heading";
      const prev=kept[kept.length-1];
-     if(prev&&h.start-prev.start<.05)continue;
-     if(prev)prev.end=ms(Math.min(prev.end,h.start,Math.max(prev.start+0.35,h.start-0.08)));
+     if(prev){
+       const gap=h.start-prev.start;
+       const prevTitle=prev.type==="section_heading";
+       if(gap<0.08 && prevTitle===isTitle)continue;
+       // Never chop a highlight down to < 1.2s because of a crowded duplicate right after it
+       if(!isTitle && !prevTitle && gap<1.5){
+         if((h.priority||0)>(prev.priority||0) || (h.text.length>prev.text.length+3 && gap<0.8)){
+           kept[kept.length-1]={...h,end:ms(h.start+(h.lockedDuration>0?h.lockedDuration:+duration||4))};
+         }
+         continue;
+       }
+       if(prevTitle===isTitle){
+         prev.end=ms(Math.min(prev.end,Math.max(prev.start+1.0,h.start-0.08)));
+       }
+     }
      h.end=ms(h.start+(h.lockedDuration>0?h.lockedDuration:+duration||4));
      kept.push(h);
    }
@@ -215,6 +234,8 @@ function refineEnvelope(rows,rms,peak){
 function scriptMarks(script,words,allowed){
  const result=[],keys=words.map(w=>norm(w.word)),lines=String(script||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
  let cursor=0;
+ const isTimeLine=s=>/^\d{1,2}:\d{2}(?::\d{2})?$/.test(s);
+ const isDivider=s=>/^[-–—=*_•~#|\.\s]{3,}$/.test(s);
  function match(text,start){
    const seq=tokens(text).map(norm).filter(Boolean).slice(0,12);
    if(!seq.length)return -1;
@@ -240,50 +261,141 @@ function scriptMarks(script,words,allowed){
    }
    return -1;
  }
+ // When a heading is anchored via the body paragraph below it, check if a short spoken title cue sits right before that paragraph (separated by a pause)
+ function snapToPrecedingSpokenTitle(bodyWordIdx){
+   if(bodyWordIdx<=0||!words[bodyWordIdx])return bodyWordIdx;
+   const bodyStart=words[bodyWordIdx].start;
+   const prevEnd=words[bodyWordIdx-1].end;
+   if(bodyStart-prevEnd<1.2)return bodyWordIdx;
+   // Walk backward over the short spoken title (<= 10 words, within 9 seconds before bodyStart)
+   let j=bodyWordIdx-1;
+   while(j>0 && (bodyWordIdx-j)<12 && (words[j].start-words[j-1].end)<1.6 && (bodyStart-words[j-1].start)<11.0){
+     j--;
+   }
+   const spanWords=bodyWordIdx-j;
+   const gapBefore=j===0?99:(words[j].start-words[j-1].end);
+   if(spanWords>=1 && spanWords<=12 && gapBefore>=1.2 && (bodyStart-words[j].start)<=11.0){
+     return j;
+   }
+   return bodyWordIdx;
+ }
  const clean=s=>s.replace(/^(?:#{1,6}\s*|\*\*|\[?(?:عنوان(?: الفقرة| رئيسي)?|كابشن(?: مميز)?|title|heading|caption|highlight)\]?\s*[:：\-–]?\s*)/i,"").replace(/[\[\]*_]/g,"").trim();
+ let prevWasTimestamp=false;
  for(let l=0;l<lines.length;l++){
-   const raw=lines[l],line=clean(raw);
-   if(!line)continue;
+   const raw=lines[l];
+   if(isTimeLine(raw)){ prevWasTimestamp=true; continue; }
+   if(isDivider(raw)){ prevWasTimestamp=false; continue; }
+   const line=clean(raw);
+   if(!line||isTimeLine(line)){ prevWasTimestamp=false; continue; }
    const label=/^(?:#{1,6}\s|\[?(?:عنوان(?: الفقرة| رئيسي)?|title|heading)\s*(?:[:：\-–]|\]))/i.test(raw);
    const cap=/^\[?(?:كابشن(?: مميز)?|caption|highlight)\s*(?:[:：\-–]|\])/i.test(raw);
    const natural=/^(?:الفصل|الجزء|اليوم|المرحلة|الحلقة|الباب|المقدمة|الخاتمة|الفكرة|المحور|الخطوة|chapter|part|day|section|step|introduction|conclusion)(?:\s|$|[:：])/i.test(line);
    const fragment=line.split(/[،.؟!؛:：]|\s+[–—-]\s+/)[0];
-   const standalone=!cap&&(label||natural&&tokens(fragment).length<=7||/^\*\*[^*]+\*\*$/.test(raw)||
-     (tokens(line).length<=7&&lines[l+1]&&tokens(lines[l+1]).length>=5&&!/[،.!؟?؛]$/.test(line)));
-   const use=natural&&!label&&tokens(line).length>8?fragment:line;
-   let at=match(use,cursor);
-   if(at<0&&(label||standalone)&&lines[l+1]){
-     const nextToks=clean(lines[l+1]).split(/\s+/).filter(Boolean).slice(0,18);
-     for(let wOff=0;wOff+2<nextToks.length&&at<0;wOff+=2){
-       const cand=nextToks.slice(wOff,wOff+4).join(" ");
-       const hit=match(cand,0);
-       if(hit>=0){ at=Math.max(0,hit-wOff); break; }
+   const nextLine=lines[l+1]&&!isTimeLine(lines[l+1])&&!isDivider(lines[l+1])?clean(lines[l+1]):"";
+   const nextLen=tokens(nextLine).length;
+   const curLen=tokens(line).length;
+   // Recognize standalone headings even when they end with a period '.' (very common in Arabic DOCX scripts)
+   const endsWithBodyPunct=/[،؟!؛]$/.test(line);
+   const standalone=!cap&&(
+     label||
+     (prevWasTimestamp&&curLen<=12&&!endsWithBodyPunct)||
+     (natural&&tokens(fragment).length<=8)||
+     /^\*\*[^*]+\*\*$/.test(raw)||
+     (curLen<=9&&nextLen>=10&&!endsWithBodyPunct)
+   );
+   prevWasTimestamp=false;
+   const use=natural&&!label&&curLen>8?fragment:line;
+   let at=-1;
+   if(standalone){
+     // Anchor headings via their unique body paragraph first (using a 7-word fuzzy window to survive digit/acronym differences like "1992" vs "ألف وتسعمئة" or "YJ" vs "واي جيه"), then snap back to the spoken title cue right above the paragraph!
+     if(nextLine && tokens(nextLine).length>=5){
+       const nextToks=tokens(nextLine).map(norm).filter(Boolean).slice(0,26);
+       let bestBody=-1, bestBodyScore=0;
+       const winSize=Math.min(nextToks.length, 24);
+       for(let i=0;i<keys.length;i++){
+         // Only consider positions at the start of a spoken paragraph (after >= 1.2s pause or start of audio)
+         const isParaStart = i===0 || (words[i].start - words[i-1].end >= 1.2);
+         if(!isParaStart) continue;
+         let hits=0, lastPos=i-1;
+         for(const tok of nextToks){
+           if(tok.length<2)continue;
+           for(let p=lastPos+1;p<Math.min(keys.length,i+winSize+10);p++){
+             if(keys[p]===tok||(tok.length>=4&&keys[p].length>=4&&(keys[p].includes(tok)||tok.includes(keys[p])))){
+               hits++; lastPos=p; break;
+             }
+           }
+         }
+         const score=hits/Math.max(6,nextToks.length);
+         if(hits>=4 && score>bestBodyScore){ bestBodyScore=score; bestBody=i; }
+       }
+       if(bestBody>=0 && bestBodyScore>=0.32){
+         at=snapToPrecedingSpokenTitle(bestBody);
+       }
      }
+     if(at<0) at=match(use,cursor);
+   } else {
+     at=match(use,cursor);
    }
    const add=(text,start,isHead,importance)=>{
      const type=isHead?"section_heading":"key_concept";
-     if(start<0||!allowed.includes(type)||!text||tokens(text).length>18)return;
-     result.push({type,start:words[start].start,text:text.replace(/[.،:：]+$/,""),id:"script_"+l+"_"+start,sub:"",enabled:true,priority:importance});
+     const cleaned=cleanSpanText(text);
+     if(start<0||!allowed.includes(type)||!cleaned||tokens(cleaned).length>14||isTimeLine(cleaned))return;
+     result.push({type,start:words[start].start,text:cleaned,id:"script_"+l+"_"+start,sub:"",enabled:true,priority:importance});
    };
-   if(standalone||cap)add(use,at,standalone,label||cap?4:3);
+   if(standalone||cap)add(use,at,standalone,label||cap?5:4);
    if((!standalone||use!==line)&&!cap){
      const bold=/\*\*([^*]{1,100})\*\*|«([^»]{1,100})»/g;
      let m=bold.exec(raw);
-     while(m){const phrase=m[1]||m[2];add(phrase,match(phrase,at>=0?at:cursor),false,3);m=bold.exec(raw);}
+     while(m){const phrase=m[1]||m[2];add(phrase,match(phrase,at>=0?at:cursor),false,2);m=bold.exec(raw);}
    }
    if(at>=0)cursor=at+(label?0:Math.min(12,tokens(use).length));
  }
  return result;
 }
 function mergeMarks(items,dur){
- const sorted=items.slice().sort((a,b)=>a.start-b.start||(b.priority||0)-(a.priority||0));
+ const sorted=items.map(x=>({...x,text:cleanSpanText(x.text)})).filter(x=>x.text&&!/^\d{1,2}:\d{2}(?::\d{2})?$/.test(x.text)).sort((a,b)=>a.start-b.start||(b.priority||0)-(a.priority||0));
  const out=[];
  for(const item of sorted){
    const h={...item};
    const title=h.type==="section_heading";
-   const near=out.slice(-3).filter(x=>h.start-x.start<.05);
-   if(near.some(x=>(x.type==="section_heading")===title||norm(x.text)===norm(h.text)))continue;
-   if(!h.priority&&out.slice(-5).some(x=>x.type==="section_heading"&&h.start-x.start<1.8&&norm(x.text).includes(norm(h.text))))continue;
+   const hn=norm(h.text);
+   if(!hn)continue;
+   const hToks=tokens(h.text).map(norm).filter(t=>t.length>=2);
+   // 1. Duplicate title check within 5s
+   if(title){
+     if(out.some(x=>x.type==="section_heading"&&Math.abs(h.start-x.start)<5.0))continue;
+     // Remove any non-title item that was misclassified at the exact same timestamp as this title
+     for(let k=out.length-1;k>=0;k--){
+       if(out[k].type!=="section_heading"&&Math.abs(h.start-out[k].start)<2.2){
+         const xn=norm(out[k].text);
+         if(hn.includes(xn)||xn.includes(hn)||Math.abs(h.start-out[k].start)<0.8) out.splice(k,1);
+       }
+     }
+     h.end=ms(h.start+(+dur||4));out.push(h);
+     continue;
+   }
+   // 2. Skip non-title if it overlaps a nearby section_heading
+   if(out.some(x=>x.type==="section_heading"&&Math.abs(h.start-x.start)<2.2&&(norm(x.text).includes(hn)||hn.includes(norm(x.text))||Math.abs(h.start-x.start)<0.8)))continue;
+   // 3. Deduplicate same/overlapping non-title highlights within 4.5s (e.g. "مصنع تشيشويان" vs "تشيشويان")
+   let replaced=false, skip=false;
+   for(let k=out.length-1;k>=0;k--){
+     const prev=out[k];
+     if(prev.type==="section_heading")continue;
+     const gap=h.start-prev.start;
+     if(gap>4.5)break;
+     const pn=norm(prev.text);
+     const pToks=tokens(prev.text).map(norm).filter(t=>t.length>=2);
+     const subMatch=(hn.length>=3&&pn.length>=3&&(hn.includes(pn)||pn.includes(hn)));
+     const overlap=hToks.length&&pToks.length&&(hToks.filter(t=>pToks.includes(t)).length/Math.min(hToks.length,pToks.length)>=0.5);
+     if(subMatch||overlap||gap<1.5){
+       // Keep the more descriptive (longer) or higher-priority phrase; never emit both!
+       const hBetter=(h.text.length>prev.text.length+2 && (h.priority||0)>=(prev.priority||0)) || ((h.priority||0)>(prev.priority||0)+1);
+       if(hBetter){ out[k]={...h,end:ms(h.start+(+dur||4))}; replaced=true; }
+       else { skip=true; }
+       break;
+     }
+   }
+   if(skip||replaced)continue;
    h.end=ms(h.start+(+dur||4));out.push(h);
  }
  return out;

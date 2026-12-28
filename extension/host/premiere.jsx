@@ -477,6 +477,36 @@ var MediaLabPPRO = (function () {
       return ok({inserted:count});
     }catch(e){return fail("Inserted "+count+" / "+plan.length+" • "+e.toString());}
   }
+
+  function replaceClipInPlace(filePath, targetTrackIndex, timeSec, durationHint) {
+    try {
+      if (!app.project) return fail("No active project.");
+      var seq = app.project.activeSequence;
+      if (!seq) return fail("No active sequence open.");
+      var f = new File(filePath);
+      if (!f.exists) return fail("File does not exist: " + filePath);
+
+      var bin = getOrCreateMediaLabBinForPath(filePath, "Media");
+      var existing = importAndFindItem(bin, filePath);
+      if (!existing) return fail("Imported file not found in MediaLab Assets bin.");
+
+      var tSecNow = Math.max(0, Number(timeSec) || 0);
+      var time = new Time();
+      time.seconds = tSecNow;
+      var idx = typeof targetTrackIndex === "number" && targetTrackIndex >= 0 ? targetTrackIndex : 0;
+      var safeIdx = ensureVideoTrack(seq, idx);
+      if (Number(durationHint) > 0) {
+        try { setItemTrimRangeES3(existing, Number(durationHint)); } catch (_) {}
+      }
+      if (seq.videoTracks[safeIdx].overwriteClip(existing, time) === false) {
+        return fail("Premiere could not replace clip in place.");
+      }
+      return ok({ replaced: true, trackType: "video", trackIndex: safeIdx, timeSec: tSecNow, name: existing.name });
+    } catch (e) {
+      return fail("replaceClipInPlace error: " + e.toString());
+    }
+  }
+
   function insertMediaAtTime(filePath, targetTrackIndex, timeSec, isAudioOnly, durationHint) {
     try {
       if (!app.project) return fail("No active project.");
@@ -2920,6 +2950,7 @@ if (isAudioOnly) {
     importAndInsertMedia: importAndInsertMedia,
     checkOverlayPlan: checkOverlayPlan,
     placeOverlays: placeOverlays,
+    replaceClipInPlace: replaceClipInPlace,
     insertMediaAtTime: insertMediaAtTime,
     insertMogrt: insertMogrt,
     addSmartZoom: addSmartZoom,
