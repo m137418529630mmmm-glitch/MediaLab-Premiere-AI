@@ -26,7 +26,7 @@ function readBridgeToken() {
   }
 }
 
-async function callPremiere(action, params = {}) {
+async function callPremiere(action, params = {}, timeoutMs = 120000) {
   try {
     const resp = await fetch(BRIDGE_URL, {
       method: "POST",
@@ -244,17 +244,20 @@ async function buildCrossfadedMusicBed(ffmpegBin, segments, totalDurationSec, cr
   const filterParts = [];
   for (let i = 0; i < segments.length; i++) {
     const needDur = segments[i].segDur + (i < segments.length - 1 ? xf : 0.5);
+    const tStart = Math.max(0, Number(segments[i].trimStartSec) || 0);
+    const gDb = Number(segments[i].gainDb) || 0;
+    const gainExpr = Math.abs(gDb) >= 0.1 ? `,volume=${gDb.toFixed(1)}dB` : "";
     filterParts.push(
       `[${i}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,` +
-      `atrim=0:${needDur.toFixed(3)},asetpts=PTS-STARTPTS,` +
-      `dynaudnorm=f=200:g=15:p=0.9:m=6[s${i}]`
+      `atrim=start=${tStart.toFixed(3)}:duration=${needDur.toFixed(3)},asetpts=PTS-STARTPTS,` +
+      `dynaudnorm=f=200:g=15:p=0.9:m=6${gainExpr}[s${i}]`
     );
   }
 
   let curLabel = "s0";
   for (let i = 1; i < segments.length; i++) {
     const nextLabel = i === segments.length - 1 ? "mixed" : `m${i}`;
-    filterParts.push(`[${curLabel}][s${i}]acrossfade=d=${xf.toFixed(2)}:c1=tri:c2=tri[${nextLabel}]`);
+    filterParts.push(`[${curLabel}][s${i}]acrossfade=d=${xf.toFixed(2)}:c1=qsin:c2=qsin[${nextLabel}]`);
     curLabel = nextLabel;
   }
 
@@ -375,7 +378,7 @@ async function probeVideoDurationSec(ffmpegBin, filePath) {
 function createMediaLabMcpServer() {
   const server = new McpServer({
     name: "medialab-premiere-ai",
-    version: "1.0.29"
+    version: "1.0.30"
   });
 
   server.tool(
@@ -601,6 +604,33 @@ function createMediaLabMcpServer() {
     async (args) => {
       const cleanTxt = String(args.text || "").replace(/^[\s.,،؛:!؟…\-–—•"«»']+|[\s.,،؛:!؟…\-–—•"«»']+$/g, "").trim();
       const res = await callPremiere("add_graphic", { ...args, text: cleanTxt || args.text, kind: args.kind === "title" ? "title" : "lower" });
+      return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+    }
+  );
+
+  server.tool(
+    "add_graphics_batch",
+    "FAST BATCH GRAPHICS RENDER & INSERT (PREFERRED FOR FULL VIDEOS): Render and place up to 80 titles & highlight lower-thirds in parallel in ONE single call at their exact timeline timestamps (startSec) without calling set_playhead or add_graphic one-by-one. Uses ProRes 4444 transparent overlays matched to the active sequence FPS.",
+    {
+      items: z.array(z.object({
+        kind: z.enum(["title", "lower_third"]).describe("title = chapter/section title, lower_third = highlight caption"),
+        style: z.number().int().min(1).default(1).describe("Style index from list_graphic_styles"),
+        text: z.string().describe("Exact verbatim spoken text (no leading/trailing punctuation)"),
+        subtitle: z.string().default("").describe("Optional second line"),
+        startSec: z.number().min(0).describe("Exact timeline start timestamp in seconds"),
+        durationSec: z.number().min(1.2).max(20).default(3).describe("Clip duration on timeline in seconds"),
+        trackIndex: z.number().int().min(0).default(3).describe("Video track index (3 = V4 captions, 4 = V5 titles)"),
+        scale: z.number().min(45).max(130).default(85).describe("Visual size percentage (45–130)"),
+        position: z.enum(["right", "left", "center", "top-right", "top-left"]).optional()
+      })).min(1).max(80)
+    },
+    async ({ items }) => {
+      const cleaned = items.map((it) => ({
+        ...it,
+        text: String(it.text || "").replace(/^[\s.,،؛:!؟…\-–—•"«»']+|[\s.,،؛:!؟…\-–—•"«»']+$/g, "").trim() || it.text,
+        kind: it.kind === "title" ? "title" : "lower"
+      }));
+      const res = await callPremiere("add_graphics_batch", { items: cleaned }, 300000);
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
@@ -1358,11 +1388,11 @@ registerRoot(RemotionRoot);
       const clipsRes = await callPremiere("get_timeline_clips");
       const audioTracks = clipsRes?.data?.audioTracks || clipsRes?.audioTracks || [];
       const track = audioTracks[audioTrackIndex] || audioTracks.find((t) => Array.isArray(t.clips) && t.clips.length);
-      const clip = track && Array.isArray(track.clips)
-        ? track.clips.find((c) => c && c.mediaPath && fs.existsSync(c.mediaPath))
-        : null;
+      const validClips = (track && Array.isArray(track.clips) ? track.clips : [])
+        .filter((c) => c && !c.disabled && c.mediaPath && fs.existsSync(c.mediaPath) && (Number(c.durationSec) || 0) > 0.05)
+        .sort((a, b) => (Number(a.startSec) || 0) - (Number(b.startSec) || 0));
 
-      if (!clip) {
+      if (!validClips.length) {
         return {
           content: [{
             type: "text",
@@ -1377,14 +1407,54 @@ registerRoot(RemotionRoot);
       const { outputDir } = await resolveMcpExchangeDirs();
       const outMp3 = path.join(outputDir, `MediaLab_Audio_${Date.now()}.mp3`);
       const ffmpegBin = resolveFfmpegBin();
+      const rangeStart = Math.max(0, Number(startSec) || 0);
+      const maxClipEnd = validClips.reduce((m, c) => Math.max(m, (Number(c.startSec) || 0) + (Number(c.durationSec) || 0)), 0);
+      const rangeEnd = (endSec && endSec > rangeStart) ? endSec : maxClipEnd;
+
+      // Build 100% timeline-synced audio (exact cuts, inPoints, gaps, and multi-clip order)
       const args = ["-y"];
-      if (startSec > 0) args.push("-ss", startSec.toFixed(2));
-      args.push("-i", clip.mediaPath);
-      if (endSec && endSec > startSec) args.push("-t", (endSec - startSec).toFixed(2));
-      args.push("-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", outMp3);
+      const singleUntrimmed = validClips.length === 1 && (Number(validClips[0].startSec) || 0) < 0.05 && (Number(validClips[0].inPointSec) || 0) < 0.05;
+      if (singleUntrimmed) {
+        if (rangeStart > 0) args.push("-ss", rangeStart.toFixed(3));
+        args.push("-i", validClips[0].mediaPath);
+        if (rangeEnd > rangeStart) args.push("-t", (rangeEnd - rangeStart).toFixed(3));
+        args.push("-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", outMp3);
+      } else {
+        // Deduplicate input media paths and assemble exact timeline placement with silent gaps preserved
+        const mediaList = [];
+        const mediaIdx = new Map();
+        const segs = [];
+        for (const c of validClips) {
+          const cStart = Number(c.startSec) || 0;
+          const cDur = Number(c.durationSec) || 0;
+          const cEnd = cStart + cDur;
+          if (cEnd <= rangeStart || cStart >= rangeEnd) continue;
+          const clipStart = Math.max(cStart, rangeStart);
+          const clipEnd = Math.min(cEnd, rangeEnd);
+          const segDur = clipEnd - clipStart;
+          if (segDur <= 0.03) continue;
+          const srcIn = Math.max(0, (Number(c.inPointSec) || 0) + (clipStart - cStart));
+          const delayMs = Math.max(0, Math.round((clipStart - rangeStart) * 1000));
+          let mIdx = mediaIdx.get(c.mediaPath);
+          if (mIdx === undefined) { mIdx = mediaList.length; mediaIdx.set(c.mediaPath, mIdx); mediaList.push(c.mediaPath); }
+          segs.push({ mIdx, srcIn, segDur, delayMs });
+        }
+        const totalDur = Math.max(0.5, rangeEnd - rangeStart);
+        args.push("-f", "lavfi", "-t", totalDur.toFixed(3), "-i", "anullsrc=r=16000:cl=mono");
+        for (const mp of mediaList) args.push("-i", mp);
+        const fcParts = [];
+        const mixLabels = ["[0:a]"];
+        segs.forEach((sg, i) => {
+          const lbl = `[s${i}]`;
+          fcParts.push(`[${sg.mIdx + 1}:a]atrim=start=${sg.srcIn.toFixed(3)}:duration=${sg.segDur.toFixed(3)},asetpts=PTS-STARTPTS,aresample=16000,aformat=channel_layouts=mono,adelay=${sg.delayMs}|${sg.delayMs}${lbl}`);
+          mixLabels.push(lbl);
+        });
+        fcParts.push(`${mixLabels.join("")}amix=inputs=${mixLabels.length}:duration=first:normalize=0[aout]`);
+        args.push("-filter_complex", fcParts.join(";"), "-map", "[aout]", "-ac", "1", "-ar", "16000", "-b:a", "32k", outMp3);
+      }
 
       try {
-        await execFileAsync(ffmpegBin, args, { timeout: 120000, windowsHide: true });
+        await execFileAsync(ffmpegBin, args, { timeout: 180000, windowsHide: true });
         const sizeMb = (fs.statSync(outMp3).size / (1024 * 1024)).toFixed(2);
         return {
           content: [{
@@ -1393,8 +1463,11 @@ registerRoot(RemotionRoot);
               ok: true,
               exportedAudioPath: outMp3,
               sizeMb: Number(sizeMb),
-              sourceClip: clip.name || path.basename(clip.mediaPath),
-              nextStep: "Ask the user to attach this lightweight MP3 in Gemini chat so you can transcribe it natively without any API key, then call import_srt_captions and add_graphic."
+              timelineSynced: true,
+              clipCount: validClips.length,
+              durationSec: Number((rangeEnd - rangeStart).toFixed(2)),
+              sourceClip: validClips[0].name || path.basename(validClips[0].mediaPath),
+              nextStep: "Ask the user to attach this timeline-synced MP3 in Gemini chat so you can transcribe it natively without any API key, then call add_graphics_batch (or import_srt_captions if requested)."
             }, null, 2)
           }]
         };
@@ -1414,8 +1487,10 @@ registerRoot(RemotionRoot);
         durationSec: z.number().positive().optional().describe("Planned duration of this section in seconds"),
         startSec: z.number().min(0).optional().describe("Optional section start time in seconds"),
         endSec: z.number().positive().optional().describe("Optional section end time in seconds"),
-        mood: z.string().optional().describe("Optional mood/section label (e.g. 'intro', 'engineering', 'climax')")
-      })).optional().describe("Ordered list of varied music segments covering the video from start to end (can reuse tracks across non-adjacent sections)"),
+        trimStartSec: z.number().min(0).default(0).describe("Start offset inside this music track in seconds so you can cut straight to the quiet intro, energetic build, or dramatic drop that matches the scene"),
+        gainDb: z.number().min(-12).max(6).default(0).describe("Optional relative volume trim in dB for this section (e.g. -3 for quiet intro, +2 for climax)"),
+        mood: z.string().optional().describe("Optional mood/section label (e.g. 'quiet_intro', 'tension_build', 'epic_climax', 'warm_outro')")
+      })).optional().describe("Ordered list of varied, cut-to-beat music segments covering the video from start to end"),
       startSec: z.number().min(0).default(0).describe("Timeline timestamp in seconds where the soundtrack starts (default 0)"),
       totalDurationSec: z.number().positive().optional().describe("Target total duration in seconds (defaults to full active Premiere sequence / voiceover duration)"),
       crossfadeSec: z.number().min(0.5).max(6).default(3.0).describe("Smooth crossfade/remix overlap duration between music tracks in seconds (default 3.0)"),
@@ -1474,7 +1549,7 @@ registerRoot(RemotionRoot);
           if (!segDur && typeof t.startSec === "number" && typeof t.endSec === "number" && t.endSec > t.startSec) {
             segDur = t.endSec - t.startSec;
           }
-          segments.push({ filePath: resolved, segDur, mood: t.mood || "" });
+          segments.push({ filePath: resolved, segDur, trimStartSec: Math.max(0, Number(t.trimStartSec) || 0), gainDb: Number(t.gainDb) || 0, mood: t.mood || "" });
         }
       } else if (filePath) {
         const resolved = resolveAudioPath(filePath);
@@ -1549,7 +1624,7 @@ registerRoot(RemotionRoot);
         poolCursor++;
         const left = detectedDuration - covered;
         const segDur = Math.min(left, Math.max(20, pick.segDur || pick.rawDur));
-        segments.push({ filePath: pick.filePath, segDur, mood: pick.mood || "cycle" });
+        segments.push({ filePath: pick.filePath, segDur, trimStartSec: pick.trimStartSec || 0, gainDb: pick.gainDb || 0, mood: pick.mood || "cycle" });
         covered += segDur;
       }
 
@@ -1711,7 +1786,7 @@ if (isHttp) {
         bridgeOk = hr.ok;
       } catch (_) {}
       res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.29", bridgeReachable: bridgeOk }));
+      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.30", bridgeReachable: bridgeOk }));
       return;
     }
 

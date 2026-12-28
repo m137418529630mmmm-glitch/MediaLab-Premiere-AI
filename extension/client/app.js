@@ -639,7 +639,7 @@
       `  $out = 'READY:${outPng.replace(/'/g, "''")}';`,
       "} elseif ([System.Windows.Forms.Clipboard]::ContainsText()) {",
       "  $txt = [System.Windows.Forms.Clipboard]::GetText().Trim();",
-      "  if ($txt -match '^https?://.+\.(png|jpg|jpeg|gif|webp)(\?.*)?$') { $out = 'URL:' + $txt; }",
+      "  if ($txt -match '^https?://.+\\.(png|jpg|jpeg|gif|webp)(\\?.*)?$') { $out = 'URL:' + $txt; }",
       "}",
       "Write-MlOut $out;"
     ].join("\n");
@@ -700,22 +700,41 @@
     });
   }
 
-  function downloadFile(url, destPath, hops = 0) {
+  const WATERMARK_BLOCK_RE = /(?:shutterstock|gettyimages|istockphoto|alamy|dreamstime|123rf|depositphotos|vecteezy|stock\.adobe|ftcdn\.net|bigstockphoto|canstockphoto|pond5|dissolve|agefotostock|superstock|megapixl|colourbox|photocase|yayimages|featurepics|clipartof|stockfresh|panthermedia|watermark|stock-photo|preview-wm|wm-preview)/i;
+  function isWatermarkedUrl(url, title) {
+    return WATERMARK_BLOCK_RE.test(String(url || "")) || /watermark|shutterstock|getty\s*images|istock|alamy|dreamstime|123rf|depositphotos/i.test(String(title || ""));
+  }
+
+  function downloadFile(url, destPath, hops = 0, opts = {}) {
     return new Promise((resolve,reject) => {
-      if (hops > 5) return reject(new Error("Too many redirects"));
-      const target = new URL(url);
+      if (hops > 6) return reject(new Error("Too many redirects"));
+      let target;
+      try { target = new URL(url); } catch (_) { return reject(new Error("Invalid download link")); }
       if (!/^https?:$/.test(target.protocol)) return reject(new Error("Invalid download link"));
       const mod = target.protocol === "https:" ? https : http;
-      const req = mod.get(target.href,{headers:{"User-Agent":"MediaLabAIStudio/1.0.29"}},res => {
+      const headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,video/*,audio/*,*/*;q=0.8",
+        "Accept-Language": "ar,en-US;q=0.9,en;q=0.8"
+      };
+      if (opts.referer === "origin") headers["Referer"] = target.origin + "/";
+      else if (opts.referer === "google") headers["Referer"] = "https://www.google.com/";
+      else if (typeof opts.referer === "string" && opts.referer) headers["Referer"] = opts.referer;
+      const req = mod.get(target.href, { headers }, res => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
-          try { resolve(downloadFile(new URL(res.headers.location,target.href).href,destPath,hops+1)); }
+          try { resolve(downloadFile(new URL(res.headers.location,target.href).href,destPath,hops+1,opts)); }
           catch (e) { reject(e); }
           return;
         }
         if (res.statusCode !== 200) {
           res.resume();
           return reject(new Error("Download HTTP " + res.statusCode));
+        }
+        const ct = String(res.headers["content-type"] || "").toLowerCase();
+        if (ct.includes("text/html") || ct.includes("application/xhtml")) {
+          res.resume();
+          return reject(new Error("Download returned HTML page instead of media"));
         }
         const tmp = destPath + ".partial";
         nodeReq("stream").pipeline(res,fs.createWriteStream(tmp),err => {
@@ -727,14 +746,88 @@
           } catch (e) { try { fs.unlinkSync(tmp); } catch (_) {} reject(e); }
         });
       });
-      req.setTimeout(45000,()=>req.destroy(new Error("Download timed out")));
+      req.setTimeout(35000,()=>req.destroy(new Error("Download timed out")));
       req.on("error",reject);
     });
+  }
+
+  async function downloadMediaWithFallback(primaryUrl, fallbackUrl, destPath) {
+    const attempts = [
+      { url: primaryUrl, opts: { referer: "origin" } },
+      { url: primaryUrl, opts: { referer: "google" } },
+      { url: primaryUrl, opts: {} }
+    ];
+    if (fallbackUrl && fallbackUrl !== primaryUrl && /^https?:\/\//i.test(fallbackUrl)) {
+      attempts.push({ url: fallbackUrl, opts: { referer: "google" } });
+      attempts.push({ url: fallbackUrl, opts: {} });
+    }
+    let lastErr = new Error("Download failed");
+    for (const a of attempts) {
+      try {
+        return await downloadFile(a.url, destPath, 0, a.opts);
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr;
   }
 
   // -------------------------------------------------------------------------
   // Embedded Local HTTP Bridge for MCP Server (Port 47890)
   // -------------------------------------------------------------------------
+  let _lastMcpTranscriptWords = [];
+  function _normArSnap(s) {
+    return String(s || "")
+      .replace(/[\u064B-\u065F\u0670]/g, "")
+      .replace(/[أإآٱ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+      .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+      .replace(/[^\p{L}\p{N}\s]/gu, " ")
+      .replace(/\s+/g, " ").trim().toLowerCase();
+  }
+  function _snapCaptionTiming(text, approxStart, approxDur, words) {
+    if (!Array.isArray(words) || !words.length) return null;
+    const qTokens = _normArSnap(text).split(" ").filter(Boolean);
+    if (!qTokens.length) return null;
+    const wNorm = words.map((w) => _normArSnap(w.word || w.text || ""));
+    const winStart = Math.max(0, approxStart - 40);
+    const winEnd = approxStart + 40;
+    let best = null;
+    const scanRange = (useWindow) => {
+      for (let i = 0; i < words.length; i++) {
+        const ws = Number(words[i].startSec ?? words[i].start ?? 0);
+        if (useWindow && (ws < winStart || ws > winEnd)) continue;
+        if (!wNorm[i]) continue;
+        // Try matching qTokens starting near i within a span of up to qTokens.length + 3 words
+        let qi = 0, lastIdx = i, hits = 0;
+        const maxSpan = Math.min(words.length, i + qTokens.length + 4);
+        for (let j = i; j < maxSpan && qi < qTokens.length; j++) {
+          const wt = wNorm[j];
+          if (!wt) continue;
+          const qt = qTokens[qi];
+          if (wt === qt || (qt.length >= 3 && wt.includes(qt)) || (wt.length >= 3 && qt.includes(wt))) {
+            hits++;
+            lastIdx = j;
+            qi++;
+          }
+        }
+        const ratio = hits / qTokens.length;
+        if (ratio >= (qTokens.length <= 2 ? 1.0 : 0.65)) {
+          const dist = Math.abs(ws - approxStart);
+          const score = ratio * 100 - dist * 0.4;
+          if (!best || score > best.score) {
+            const we = Number(words[lastIdx].endSec ?? words[lastIdx].end ?? (ws + 0.5));
+            best = { score, startSec: Math.max(0, ws), endSec: Math.max(ws + 0.4, we) };
+          }
+        }
+      }
+    };
+    scanRange(true);
+    if (!best) scanRange(false);
+    if (!best) return null;
+    const snappedDur = Math.max(1.4, Math.min(10, (best.endSec - best.startSec) + 0.35));
+    return { startSec: Number(best.startSec.toFixed(3)), durationSec: Number(snappedDur.toFixed(3)) };
+  }
+
   async function executeBridgeAction(action, params, fromUi) {
     const autoApprove = document.getElementById("chkAutoApprove").checked;
     if (!autoApprove && !fromUi && action !== "get_timeline_info") {
@@ -760,6 +853,83 @@
         try {
           return await renderGraphicToTimeline(st.id, { raw, dur: params.durationSec, track: typeof params.trackIndex === "number" ? params.trackIndex : undefined });
         } catch (e) { return { ok: false, error: e.message }; }
+      }
+      case "add_graphics_batch": {
+        const items = Array.isArray(params.items) ? params.items : [];
+        if (!items.length) return { ok: false, error: "items array is empty" };
+        try {
+          const seqInf = await refreshProjectInfo();
+          if (!seqInf || !seqInf.ok || !seqInf.data) return { ok: false, error: "No active Premiere sequence" };
+          const fps = Math.max(12, Number(seqInf.data.fps) || 30);
+          const res = gfxResolution();
+          const bin = requireFfmpeg();
+          await ensureFreshProjectDir();
+          const plan = [];
+          const jobs = [];
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i] || {};
+            const kind = it.kind === "title" ? "title" : "lower";
+            const idx = Math.max(1, Math.round(Number(it.style || 1)));
+            const st = MLGraphics.styles.find((x) => x.kind === kind && x.index === idx) || MLGraphics.styles.find((x) => x.kind === kind);
+            if (!st) continue;
+            const cleanTxt = String(it.text || "").replace(/^[\s.,،؛:!؟…\-–—•"«»']+|[\s.,،؛:!؟…\-–—•"«»']+$/g, "").trim();
+            if (!cleanTxt) continue;
+            let origDur = Math.max(1.2, Math.min(20, Number(it.durationSec) || (kind === "title" ? 4.5 : 2.8)));
+            let startSec = Math.max(0, Number(it.startSec) || 0);
+            if (kind === "lower" && params.autoSnap !== false && _lastMcpTranscriptWords.length) {
+              const snapped = _snapCaptionTiming(cleanTxt, startSec, origDur, _lastMcpTranscriptWords);
+              if (snapped) { startSec = snapped.startSec; origDur = snapped.durationSec; }
+            }
+            const track = typeof it.trackIndex === "number" ? it.trackIndex : (kind === "title" ? 4 : 3);
+            const pos = it.position || (kind === "title" ? "center" : "right");
+            const scale = (it.scale != null && !isNaN(Number(it.scale))) ? Number(it.scale) : 85;
+            const font = it.font || (typeof gv === "function" ? gv("gfxFont") : "") || "Cairo";
+            jobs.push({ idx: plan.length, kind, st, text: cleanTxt, sub: String(it.subtitle || ""), origDur, startSec, track, pos, scale, font });
+            plan.push({ file: "", startSec, durationSec: origDur, trackIndex: track });
+          }
+          // Enforce zero overlap per video track (>= 0.08s gap between consecutive clips on same track)
+          const byTrack = new Map();
+          jobs.forEach((j) => {
+            if (!byTrack.has(j.track)) byTrack.set(j.track, []);
+            byTrack.get(j.track).push(j);
+          });
+          byTrack.forEach((arr) => {
+            arr.sort((a, b) => a.startSec - b.startSec);
+            for (let k = 0; k < arr.length - 1; k++) {
+              const cur = arr[k], nxt = arr[k + 1];
+              const maxDur = nxt.startSec - cur.startSec - 0.08;
+              if (maxDur >= 0.8 && cur.origDur > maxDur) {
+                cur.origDur = Number(maxDur.toFixed(3));
+                plan[cur.idx].durationSec = cur.origDur;
+              }
+            }
+          });
+          if (!jobs.length) return { ok: false, error: "No valid graphics items" };
+          let nextIdx = 0;
+          const workerCount = Math.min(MAX_ENCODE_CONCURRENCY, jobs.length);
+          const runWorker = async () => {
+            const wCanvas = document.createElement("canvas");
+            wCanvas.width = res.W; wCanvas.height = res.H;
+            while (nextIdx < jobs.length) {
+              const j = jobs[nextIdx++];
+              const isTitle = j.kind === "title";
+              const renderDur = j.origDur + (isTitle ? getTitleHoldPadSec() : GFX_HOLD_PAD_SEC);
+              const renderFrames = Math.round(renderDur * fps);
+              const tm = MLGraphics.defaultTiming(j.kind, j.origDur);
+              tm.D = renderDur; tm.I = Math.min(isTitle ? 0.39 : 0.16, j.origDur * 0.26); tm.O = 0;
+              const raw = { text: j.text, sub: j.sub, font: j.font, position: j.pos, scale: j.scale };
+              const out = path.join(getAssetsDir(isTitle ? "Titles" : "Highlights"), cacheName("hl_" + j.st.id, [raw, res, fps, renderFrames, tm], "mov"));
+              plan[j.idx].file = out;
+              await encodeFrames(bin, out, wCanvas, fps, renderFrames, true, (f) => MLGraphics.render(wCanvas, j.st, raw, (f + 0.6) / fps, tm), null, tm);
+            }
+          };
+          await Promise.all(Array.from({ length: workerCount }, runWorker));
+          const placed = await evalPpro("MediaLabPPRO.placeOverlays(" + JSON.stringify(plan) + "," + JSON.stringify(seqInf.data.sequence) + ")");
+          if (!placed || !placed.ok) return { ok: false, error: (placed && placed.error) || "placeOverlays failed" };
+          return { ok: true, data: { inserted: plan.length, sequence: seqInf.data.sequence, fps } };
+        } catch (e) {
+          return { ok: false, error: e.message };
+        }
       }
       case "add_transitions":
         return await evalPpro(
@@ -937,6 +1107,7 @@
           const stamp=x=>Math.round((x+offsetSec)*1000)/1000;
           const segments=MLTiming.cues(MLTiming.group(list,7,false)).map(c=>({startSec:stamp(c.start),endSec:stamp(c.end),text:c.text}));
           const words=list.map(w=>({word:w.word,startSec:stamp(w.start),endSec:stamp(w.end),estimated:w.estimated}));
+          _lastMcpTranscriptWords = words;
           return {ok:true,data:{engine,words,segments,text:list.map(w=>w.word).join(" "),clipName:aRes.data.name||path.basename(mediaPath)}};
         }catch(e){return {ok:false,error:e.message};}
       }
@@ -1408,13 +1579,18 @@
           if (
             low.includes("gstatic.com") || low.includes("google.com/images") || low.includes("googleapis.com") ||
             low.includes("bing.com/rp/") || low.includes("bing.com/th?") || low.includes("favicon") ||
-            low.endsWith(".svg") || low.endsWith(".gif") || low.endsWith(".ico")
+            low.endsWith(".svg") || low.endsWith(".gif") || low.endsWith(".ico") ||
+            isWatermarkedUrl(clean, title)
           ) return;
           seen.add(clean);
           const ext = low.includes(".png") ? ".png" : (low.includes(".webp") ? ".webp" : ".jpg");
+          const cleanThumb = (thumb && /^https?:\/\//i.test(thumb))
+            ? thumb.replace(/\u003d/gi, "=").replace(/\u0026/gi, "&").replace(/\u002f/gi, "/").replace(/\\\//g, "/").replace(/&amp;/g, "&").trim()
+            : clean;
           items.push({
             title: String(title || `${q} (${sourceTag})`).slice(0, 72),
-            thumb: (thumb && /^https?:\/\//i.test(thumb)) ? thumb : clean,
+            thumb: cleanThumb,
+            fallbackThumb: cleanThumb !== clean ? cleanThumb : "",
             downloadUrl: clean,
             ext,
             isAudio: false
@@ -1423,9 +1599,10 @@
 
         const hlLang = /[\u0600-\u06FF]/.test(q) ? "ar" : "en";
         const gPage = Math.max(0, stockPage - 1);
+        const cleanQ = `${q} -site:shutterstock.com -site:gettyimages.com -site:istockphoto.com -site:alamy.com -site:dreamstime.com -site:123rf.com -site:depositphotos.com -site:vecteezy.com -site:stock.adobe.com`;
         const [gHtml1, gHtml2] = await Promise.all([
-          nodeGetText(`https://www.google.com/search?q=${encodeURIComponent(q)}&udm=2&safe=active&hl=${hlLang}${gPage > 0 ? `&start=${gPage * 20}` : ""}`),
-          nodeGetText(`https://www.google.com/search?q=${encodeURIComponent(q)}&tbm=isch&safe=active&hl=${hlLang}&ijn=${gPage}`)
+          nodeGetText(`https://www.google.com/search?q=${encodeURIComponent(cleanQ)}&udm=2&safe=active&hl=${hlLang}${gPage > 0 ? `&start=${gPage * 20}` : ""}`),
+          nodeGetText(`https://www.google.com/search?q=${encodeURIComponent(cleanQ)}&tbm=isch&safe=active&hl=${hlLang}&ijn=${gPage}`)
         ]);
 
         const parseGoogleHtml = (htmlStr) => {
@@ -1436,7 +1613,11 @@
             const u = m[1];
             const d1 = Number(m[2]) || 0, d2 = Number(m[3]) || 0;
             if (d1 >= 250 && d2 >= 200 && !/encrypted-tbn\d*\.gstatic\.com/i.test(u)) {
-              pushWebPhoto(`${q} (Google)`, u, u, "Google");
+              // Capture nearby Google CDN thumbnail as guaranteed 404-proof fallback
+              const win = htmlStr.slice(Math.max(0, m.index - 450), m.index);
+              const tbnMatches = win.match(/https:\/\/encrypted-tbn\d*\.gstatic\.com\/images\?[^"\\\s]+/gi);
+              const tbn = tbnMatches && tbnMatches.length ? tbnMatches[tbnMatches.length - 1] : u;
+              pushWebPhoto(`${q} (Google)`, tbn, u, "Google");
             }
           }
           const reB = /"ou":"(https?:\/\/[^"]+)"/gi;
@@ -1481,7 +1662,7 @@
             ext,
             isAudio: false
           };
-        }).filter((it) => it.downloadUrl && !it.downloadUrl.toLowerCase().endsWith(".svg"));
+        }).filter((it) => it.downloadUrl && !it.downloadUrl.toLowerCase().endsWith(".svg") && !isWatermarkedUrl(it.downloadUrl, it.title));
       } else if (type === "videos" || type === "photos") {
         if (!s.keyPexels) throw new Error("أضف مفتاح Pexels API في الإعدادات.");
         const url = type === "videos"
@@ -1619,55 +1800,66 @@
         const card = document.createElement("div");
         card.className = "media-item";
         let localPath = "";
+        const isVideoItem = !it.isAudio && /\.(mp4|mov|webm|ogv|mkv|avi)$/i.test(it.ext || "");
+        const isPhotoItem = !it.isAudio && !isVideoItem;
+        const tplBtnLabel = isVideoItem ? "🎬 + قالب فيديو" : (isPhotoItem ? "🖼️ + قالب صور" : "");
         card.innerHTML = `
           ${it.thumb ? `<img class="media-thumb" src="${escapeHtml(it.thumb)}" draggable="false" />` : `<div class="media-thumb" style="display:flex;align-items:center;justify-content:center;color:#38BDF8;font-weight:700;">🔊 SFX</div>`}
           <div class="media-meta">
             <div class="media-name">${escapeHtml(it.title)}</div>
             <div class="stock-actions" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-top:4px;">
-              <button class="btn btn-primary btn-dl" style="flex:1;padding:4px 6px;font-size:11px;">⬇ Download</button>
-              <button class="btn btn-add" style="display:none;flex:1;padding:4px 6px;font-size:11px;">+ Timeline</button>
+              <button class="btn btn-primary btn-dl" style="flex:1;padding:4px 6px;font-size:11px;">⬇ تحميل</button>
+              ${tplBtnLabel ? `<button class="btn btn-soft btn-tpl" style="flex:1;padding:4px 6px;font-size:11px;" title="تحميل وإضافة مباشرة للقالب">${tplBtnLabel}</button>` : ""}
+              <button class="btn btn-add" style="display:none;flex:1;padding:4px 6px;font-size:11px;">+ تايم لاين</button>
               <button class="btn btn-dir" title="Show in Explorer" style="display:none;padding:4px 6px;font-size:11px;">📂</button>
             </div>
             <div class="drag-badge" style="display:none;margin-top:4px;font-size:10px;font-weight:700;color:#16A34A;cursor:grab;">✋ Drag card to Timeline / اسحب للتايم لاين</div>
           </div>
         `;
         const btnDl = card.querySelector(".btn-dl");
+        const btnTpl = card.querySelector(".btn-tpl");
         const btnAdd = card.querySelector(".btn-add");
         const btnDir = card.querySelector(".btn-dir");
         const dragBadge = card.querySelector(".drag-badge");
+
+        const ensureDownloaded = async (statusBtn) => {
+          if (localPath && fs.existsSync(localPath)) return localPath;
+          await ensureFreshProjectDir();
+          let dlUrl = it.downloadUrl;
+          let dlExt = it.ext || ".mp4";
+          if (!dlUrl && typeof it.resolveDownloadUrl === "function") {
+            if (statusBtn) statusBtn.textContent = "⏳ جلب الرابط...";
+            const resolved = await it.resolveDownloadUrl();
+            dlUrl = resolved.url;
+            if (resolved.ext) dlExt = resolved.ext;
+          }
+          if (!dlUrl) throw new Error("لا يوجد رابط تحميل مباشر لهذا العنصر.");
+          let dest = path.join(getAssetsDir("Stock"), `stock_${Date.now()}_${Math.random().toString(36).slice(2,5)}${dlExt}`);
+          if (statusBtn) statusBtn.textContent = "⏳ تحميل...";
+          await downloadMediaWithFallback(dlUrl, it.fallbackThumb || (!isVideoItem ? it.thumb : ""), dest);
+          // Auto-convert .webm / .ogv to Premiere-friendly .mp4 via FFmpeg
+          if ((dlExt === ".webm" || dlExt === ".ogv") && hasNode && cp) {
+            if (statusBtn) statusBtn.textContent = "⏳ تحويل MP4...";
+            const mp4Dest = dest.replace(/\.(webm|ogv)$/i, ".mp4");
+            const ffBin = requireFfmpeg();
+            await new Promise((resolve, reject) => {
+              cp.execFile(ffBin, ["-y", "-v", "error", "-i", dest, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-movflags", "+faststart", mp4Dest], { maxBuffer: 10 * 1024 * 1024 }, (err) => {
+                if (err) reject(new Error("تعذر تحويل الفيديو لـ MP4 عبر FFmpeg: " + err.message));
+                else resolve();
+              });
+            });
+            try { fs.unlinkSync(dest); } catch (_) {}
+            dest = mp4Dest;
+          }
+          localPath = dest;
+          return dest;
+        };
 
         btnDl.onclick = async () => {
           try {
             btnDl.disabled = true;
             btnDl.textContent = "⏳ ...";
-            await ensureFreshProjectDir();
-            let dlUrl = it.downloadUrl;
-            let dlExt = it.ext || ".mp4";
-            if (!dlUrl && typeof it.resolveDownloadUrl === "function") {
-              btnDl.textContent = "⏳ جلب الرابط...";
-              const resolved = await it.resolveDownloadUrl();
-              dlUrl = resolved.url;
-              if (resolved.ext) dlExt = resolved.ext;
-            }
-            if (!dlUrl) throw new Error("لا يوجد رابط تحميل مباشر لهذا العنصر.");
-            let dest = path.join(getAssetsDir("Stock"), `stock_${Date.now()}${dlExt}`);
-            btnDl.textContent = "⏳ تحميل...";
-            await downloadFile(dlUrl, dest);
-            // Auto-convert .webm / .ogv to Premiere-friendly .mp4 via FFmpeg
-            if ((dlExt === ".webm" || dlExt === ".ogv") && hasNode && cp) {
-              btnDl.textContent = "⏳ تحويل MP4...";
-              const mp4Dest = dest.replace(/\.(webm|ogv)$/i, ".mp4");
-              const ffBin = requireFfmpeg();
-              await new Promise((resolve, reject) => {
-                cp.execFile(ffBin, ["-y", "-v", "error", "-i", dest, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-movflags", "+faststart", mp4Dest], { maxBuffer: 10 * 1024 * 1024 }, (err) => {
-                  if (err) reject(new Error("تعذر تحويل الفيديو لـ MP4 عبر FFmpeg: " + err.message));
-                  else resolve();
-                });
-              });
-              try { fs.unlinkSync(dest); } catch (_) {}
-              dest = mp4Dest;
-            }
-            localPath = dest;
+            const dest = await ensureDownloaded(btnDl);
             const imported = await evalPpro(`MediaLabPPRO.importMediaToBin(${JSON.stringify(dest)})`);
             if (!imported.ok) throw new Error(imported.error);
             btnDl.style.display = "none";
@@ -1681,10 +1873,32 @@
             toast("تم التحميل والإضافة لـ MediaLab Assets في Project Panel!");
           } catch (e) {
             btnDl.disabled = false;
-            btnDl.textContent = "⬇ Download";
+            btnDl.textContent = "⬇ تحميل";
             toast(e.message, true);
           }
         };
+
+        if (btnTpl) {
+          btnTpl.onclick = async () => {
+            try {
+              btnTpl.disabled = true;
+              btnTpl.textContent = "⏳ ...";
+              const dest = await ensureDownloaded(btnTpl);
+              if (isVideoItem && typeof window.ML_SEND_TO_VIDEO_TPL === "function") {
+                await window.ML_SEND_TO_VIDEO_TPL(dest, it.title);
+              } else if (isPhotoItem && typeof window.ML_SEND_TO_PHOTO_TPL === "function") {
+                await window.ML_SEND_TO_PHOTO_TPL(dest);
+              }
+              btnTpl.disabled = false;
+              btnTpl.textContent = "✅ في القالب";
+              setTimeout(() => { btnTpl.textContent = tplBtnLabel; }, 2200);
+            } catch (e) {
+              btnTpl.disabled = false;
+              btnTpl.textContent = tplBtnLabel;
+              toast(e.message, true);
+            }
+          };
+        }
 
         btnAdd.onclick = async () => {
           if (!localPath) return;
@@ -2035,7 +2249,11 @@
 
 
   // High-throughput parallel encode pool (up to 3 concurrent FFmpeg jobs) + +10s dynamic hold padding
-  const GFX_HOLD_PAD_SEC = 10;
+  const GFX_HOLD_PAD_SEC = 0; // Highlights / Lower-Thirds: exact duration (0s pad) for fast Premiere export
+  function getTitleHoldPadSec() {
+    const v = Number(getSettings().titleHoldPadSec);
+    return Number.isFinite(v) && v >= 0 && v <= 15 ? v : 8;
+  }
   const MAX_ENCODE_CONCURRENCY = Math.max(2, Math.min(3, Math.floor(((typeof os !== "undefined" && os && os.cpus ? os.cpus().length : 4) || 4) / 2)));
   let _activeEncodes = 0;
   const _encodeWaiters = [];
@@ -2053,7 +2271,8 @@
   };
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.29-prores4444-clean",...parts])).digest("hex").slice(0,24);
+    const ac = (getSettings().alphaCodec || "prores4444");
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.30-exact-"+ac,...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2094,8 +2313,11 @@
     if (skip) vfParts.push("loop=loop="+skip+":size=1:start="+first+",setpts=N/("+fps+"*TB)");
     const filter = vfParts.length ? ["-vf", vfParts.join(","), ...(skip ? ["-frames:v", String(frames)] : [])] : [];
     const ctx = canvas.getContext("2d", {willReadFrequently:true});
+    const alphaCodec = (getSettings().alphaCodec || "prores4444");
     const codec = alpha
-      ? ["-c:v","prores_ks","-profile:v","4444","-vendor","apl0","-pix_fmt","yuva444p10le","-alpha_bits","8","-qscale:v","11"]
+      ? (alphaCodec === "qpng"
+        ? ["-c:v","png","-pix_fmt","rgba","-compression_level","1","-vsync","cfr"]
+        : ["-c:v","prores_ks","-profile:v","4444","-qscale:v","11","-pix_fmt","yuva444p10le","-alpha_bits","8","-vendor","apl0","-vsync","cfr","-colorspace","bt709","-color_primaries","bt709","-color_trc","bt709"])
       : ["-c:v","libx264","-pix_fmt","yuv420p","-preset","ultrafast","-tune","fastdecode","-crf","20","-g",String(Math.round(fps))];
     ML_CANCEL.check();
     const ff = ML_CANCEL.trackProc(cp.spawn(bin, ["-y","-v","error","-f","rawvideo","-pix_fmt","rgba","-s", W+"x"+H,
@@ -2345,10 +2567,11 @@
     try {
       const raw = o.raw;
       const res = o.res || gfxResolution();
-      const fps = o.fps || Number(gv("gfxFps")) || 30;
+      let fps = o.fps || Number(gv("gfxFps")) || 30;
+      try { const seqInf = await refreshProjectInfo(); if (seqInf && seqInf.ok && seqInf.data && Number(seqInf.data.fps) >= 12) fps = Number(seqInf.data.fps); } catch (_) {}
       const timing = MLGraphics.defaultTiming(style.kind, o.dur || gfxDur());
       const origDur = timing.D;
-      const renderDur = origDur + GFX_HOLD_PAD_SEC;
+      const renderDur = origDur + getTitleHoldPadSec();
       timing.D = renderDur;
       timing.O = 0;
       const frames = Math.round(renderDur * fps);
@@ -2407,7 +2630,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.29";
+        const CUR_VER = "1.0.30";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -2484,6 +2707,10 @@
       _blankKeyField("keyOpenAI", "OpenAI");
       _blankKeyField("keyOtherAi", "AI");
       document.getElementById("txtFfmpegPath").value = _rawSaved.ffmpegPath || "ffmpeg";
+      const _selAc = document.getElementById("selAlphaCodec");
+      if (_selAc) _selAc.value = _rawSaved.alphaCodec || "prores4444";
+      const _selPad = document.getElementById("selTitleHoldPad");
+      if (_selPad) _selPad.value = _rawSaved.titleHoldPadSec !== undefined ? String(_rawSaved.titleHoldPadSec) : "8";
       const _secKeys = document.getElementById("apiKeysSecretSection");
       if (_secKeys) _secKeys.style.display = "block";
       document.getElementById("settingsModal").classList.add("open");
@@ -2519,7 +2746,9 @@
         keyGiphy: document.getElementById("keyGiphy").value.trim() || _rawSaved.keyGiphy || "",
         keyFreesound: document.getElementById("keyFreesound").value.trim() || _rawSaved.keyFreesound || "",
         keyPixabay: document.getElementById("keyPixabay").value.trim() || _rawSaved.keyPixabay || "",
-        ffmpegPath: document.getElementById("txtFfmpegPath").value.trim() || "ffmpeg"
+        ffmpegPath: document.getElementById("txtFfmpegPath").value.trim() || "ffmpeg",
+        alphaCodec: (document.getElementById("selAlphaCodec") ? document.getElementById("selAlphaCodec").value : "") || _rawSaved.alphaCodec || "prores4444",
+        titleHoldPadSec: document.getElementById("selTitleHoldPad") ? Number(document.getElementById("selTitleHoldPad").value) : (_rawSaved.titleHoldPadSec !== undefined ? Number(_rawSaved.titleHoldPadSec) : 8)
       });
       document.getElementById("settingsModal").classList.remove("open");
       toast(tr("✅ تم حفظ الإعدادات والمفاتيح نهائياً على الجهاز!", "✅ Settings & keys saved permanently to disk!"));
@@ -3444,7 +3673,9 @@
     if(delivering)throw Error(tr("عملية إدراج جارية","Insertion in progress"));
     const active=ML_HIGHLIGHTS.filter(h=>h.enabled&&h.text.trim());
     if(!active.length)throw Error(tr("اختر كابشن أو عنواناً من القائمة.","Select a caption or title first."));
-    const res=gfxResolution(),fps=Number(gv("gfxFps"))||30;
+    const res=gfxResolution();
+    let fps=Number(gv("gfxFps"))||30;
+    try { const seqInf = await refreshProjectInfo(); if (seqInf && seqInf.ok && seqInf.data && Number(seqInf.data.fps) >= 12) fps = Number(seqInf.data.fps); } catch (_) {}
     const config={fps,offset:Number(gv("numSrtOffset"))||0,conflict:tr("تعارض التوقيت على نفس المسار","Timing conflict on the same track")};
     for(const kind of ["lower","title"]){
       const title=kind==="title",prefix=title?"head":"hl";
@@ -3481,7 +3712,7 @@
           const i=nextIdx++;
           const h=jobs[i],st=h.style,isTitle=h.kind==="title";
           const origDur=h.frames/fps;
-          const renderDur=origDur+GFX_HOLD_PAD_SEC;
+          const renderDur=origDur+(isTitle?getTitleHoldPadSec():GFX_HOLD_PAD_SEC);
           const renderFrames=Math.round(renderDur*fps);
           const tm=MLGraphics.defaultTiming(h.kind,origDur);
           tm.D=renderDur;tm.I=Math.min(isTitle?.39:.16,origDur*.26);tm.O=0;
@@ -3526,7 +3757,8 @@
       }catch(e){toast(e.message,true);}
     };
     for(const id of ["batchLocal","batchFromProof"]){
-      document.getElementById(id).onclick=()=>{window.mlGo("highlights");return doInsert();};
+      const _bEl = document.getElementById(id);
+      if(_bEl)_bEl.onclick=()=>{window.mlGo("highlights");return doInsert();};
     }
     document.getElementById("reviewFromProof").onclick=()=>{
       window.mlGo("highlights");try{if(!ML_HIGHLIGHTS.length)autoExtract();}catch(e){toast(e.message,true);}
@@ -3616,48 +3848,67 @@
 
     async function extractTextFromDocxFile(file) {
       const name = String(file.name || "").toLowerCase();
-      if (!name.endsWith(".docx")) return await file.text();
-      if (!hasNode) throw new Error("قراءة ملفات Word (.docx) تعمل داخل Premiere Pro فقط.");
-      let fp = (file.path && fs.existsSync(file.path)) ? file.path : "";
-      let tmp = "";
-      if (!fp) {
-        tmp = path.join(getAssetsDir("Temp"), `script_${Date.now()}.docx`);
-        fs.writeFileSync(tmp, Buffer.from(await file.arrayBuffer()));
-        fp = tmp;
+      if (!name.endsWith(".docx")) return (await file.text()).trim();
+      const buf = Buffer.from(await file.arrayBuffer());
+      // Pure Node.js in-memory ZIP reader for word/document.xml (zero PowerShell, works even if open in Word!)
+      const zlib = hasNode ? require("zlib") : null;
+      if (!zlib) throw new Error("قراءة ملفات Word (.docx) تعمل داخل Premiere Pro فقط.");
+      let xmlText = "";
+      // Locate End of Central Directory (EOCD)
+      let eocd = -1;
+      for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65558); i--) {
+        if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
       }
-      const psScript = `
-        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $z = [System.IO.Compression.ZipFile]::OpenRead($env:ML_DOCX_PATH)
-        $entry = $z.GetEntry("word/document.xml")
-        $sr = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
-        $xmlText = $sr.ReadToEnd()
-        $sr.Close(); $z.Dispose()
-        [xml]$doc = $xmlText
-        $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
-        $ns.AddNamespace("w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main")
-        $paras = $doc.SelectNodes("//w:p", $ns)
-        $lines = @()
-        foreach ($p in $paras) {
-          $t = ($p.SelectNodes(".//w:t", $ns) | ForEach-Object { $_.InnerText }) -join ""
-          if ($t.Trim().Length -gt 0) {
-            $style=$p.SelectSingleNode("./w:pPr/w:pStyle", $ns)
-            if ($style -and $style.GetAttribute("val",$ns.LookupNamespace("w")) -match "^(Heading[1-6]|Title|عنوان[1-6]?)$") { $lines += "# " + $t.Trim() }
-            else { $lines += $t.Trim() }
+      if (eocd >= 0) {
+        const cdSize = buf.readUInt32LE(eocd + 12);
+        const cdOff = buf.readUInt32LE(eocd + 16);
+        let p = cdOff;
+        while (p + 46 <= cdOff + cdSize && p + 46 <= buf.length) {
+          if (buf.readUInt32LE(p) !== 0x02014b50) break;
+          const compMethod = buf.readUInt16LE(p + 10);
+          const compSize = buf.readUInt32LE(p + 20);
+          const nameLen = buf.readUInt16LE(p + 28);
+          const extraLen = buf.readUInt16LE(p + 30);
+          const commLen = buf.readUInt16LE(p + 32);
+          const lfhOff = buf.readUInt32LE(p + 42);
+          const entryName = buf.toString("utf8", p + 46, p + 46 + nameLen).toLowerCase();
+          if (entryName === "word/document.xml") {
+            const lfNameLen = buf.readUInt16LE(lfhOff + 26);
+            const lfExtraLen = buf.readUInt16LE(lfhOff + 28);
+            const dataStart = lfhOff + 30 + lfNameLen + lfExtraLen;
+            const compData = buf.slice(dataStart, dataStart + compSize);
+            const rawXml = compMethod === 0 ? compData : zlib.inflateRawSync(compData);
+            xmlText = rawXml.toString("utf8");
+            break;
           }
+          p += 46 + nameLen + extraLen + commLen;
         }
-        $lines -join [Environment]::NewLine
-      `;
-      return await new Promise((resolve, reject) => {
-        cp.execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psScript], {
-          env: Object.assign({}, process.env, { ML_DOCX_PATH: fp }),
-          maxBuffer: 10 * 1024 * 1024
-        }, (err, stdout, stderr) => {
-          if (tmp) try { fs.unlinkSync(tmp); } catch (_) {}
-          if (err) return reject(new Error("تعذر قراءة ملف Word (.docx): " + (stderr || err.message)));
-          resolve(String(stdout || "").trim());
-        });
-      });
+      }
+      if (!xmlText) throw new Error("تعذر استخراج النص من ملف Word (.docx). تأكد أنه ملف .docx سليم.");
+      const decodeXml = (s) => s
+        .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+        .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)));
+      const lines = [];
+      const pRe = /<w:p\b[^>]*>([\s\S]*?)<\/w:p>/gi;
+      let pm;
+      while ((pm = pRe.exec(xmlText)) !== null) {
+        const pBody = pm[1];
+        const parts = [];
+        const tRe = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>|<w:tab\b[^>]*\/>|<w:br\b[^>]*\/>/gi;
+        let tm;
+        while ((tm = tRe.exec(pBody)) !== null) {
+          if (tm[1] !== undefined) parts.push(decodeXml(tm[1]));
+          else if (/w:br/i.test(tm[0])) parts.push(" ");
+          else parts.push(" ");
+        }
+        const txt = parts.join("").replace(/\s+/g, " ").trim();
+        if (!txt) continue;
+        const isHeading = /<w:pStyle\b[^>]*w:val="(?:Heading[1-6]|Title|Subtitle|عنوان[1-6]?)"/i.test(pBody);
+        lines.push(isHeading ? ("# " + txt) : txt);
+      }
+      return lines.join("\n").trim();
     }
 
     const inpScriptFile = document.getElementById("inpScriptFile");
@@ -3673,6 +3924,8 @@
           toast(`✅ تم تحميل الاسكريبت من ${inpScriptFile.files[0].name} بنجاح!`);
         } catch (e) {
           toast(e.message, true);
+        } finally {
+          inpScriptFile.value = "";
         }
       };
     }
@@ -5599,6 +5852,23 @@ ${clipsXml}
       });
     }
 
+    let activePhotoIdx = 0;
+    function getSelectedPhotoBgIdx() {
+      const el = document.getElementById("selPhotoBg");
+      return el ? Number(el.value) : -1;
+    }
+    function syncPhotoAdjustControls() {
+      const p = loadedPhotos[activePhotoIdx] || loadedPhotos[0];
+      const rx = document.getElementById("rngPhotoPanX");
+      const ry = document.getElementById("rngPhotoPanY");
+      const rz = document.getElementById("rngPhotoZoom");
+      const cf = document.getElementById("chkPhotoFit");
+      if (rx) rx.value = Math.round((p && p.panX != null ? p.panX : 0.5) * 100);
+      if (ry) ry.value = Math.round((p && p.panY != null ? p.panY : 0.5) * 100);
+      if (rz) rz.value = Math.round((p && p.zoom != null ? p.zoom : 1) * 100);
+      if (cf) cf.checked = !!(p && p.fit);
+    }
+
     function renderMainPhotoPreview() {
       const cv = document.getElementById("photoPreviewCanvas");
       if (!cv) return;
@@ -5606,8 +5876,9 @@ ${clipsXml}
       const tpl = PHOTO_TEMPLATES.find((x) => x.id === selectedTplId) || getMatchingTemplates()[0];
       if (!tpl) return;
       const cap = (document.getElementById("inpPhotoCaption")?.value || "").trim();
+      const bgIdx = getSelectedPhotoBgIdx();
       ctx.clearRect(0, 0, cv.width, cv.height);
-      tpl.draw(ctx, cv.width, cv.height, loadedPhotos, 0.72, cap, targetCount);
+      tpl.draw(ctx, cv.width, cv.height, loadedPhotos, 0.72, cap, targetCount, bgIdx);
       const selBadge = document.getElementById("photoTplSelectedBadge");
       if (selBadge) selBadge.textContent = `#${tpl.id} ${tpl.name}`;
     }
@@ -5618,12 +5889,13 @@ ${clipsXml}
       const list = getMatchingTemplates();
       grid.innerHTML = "";
       const cap = (document.getElementById("inpPhotoCaption")?.value || "").trim();
+      const bgIdx = getSelectedPhotoBgIdx();
       list.forEach((tpl) => {
         const card = document.createElement("div");
         card.className = "photo-tpl-card" + (tpl.id === selectedTplId ? " active" : "");
         card.innerHTML = `<canvas width="240" height="135"></canvas><div class="photo-tpl-meta"><span>#${tpl.id} ${tpl.name}</span><span class="photo-tpl-tag">${tr("",/[؀-ۿ]/.test(tpl.tag)?"":tpl.tag)}</span></div>`;
         const c = card.querySelector("canvas").getContext("2d");
-        tpl.draw(c, 240, 135, loadedPhotos, 0.72, cap, targetCount);
+        tpl.draw(c, 240, 135, loadedPhotos, 0.72, cap, targetCount, bgIdx);
         card.addEventListener("click", () => {
           selectedTplId = tpl.id;
           grid.querySelectorAll(".photo-tpl-card").forEach((el) => el.classList.remove("active"));
@@ -5642,11 +5914,15 @@ ${clipsXml}
       const dur = Math.max(2, Math.min(30, Number(document.getElementById("numPhotoDur").value) || 5));
       const track = Number(document.getElementById("selPhotoTrack").value || 1);
       const cap = (document.getElementById("inpPhotoCaption")?.value || "").trim();
-      const fps = 24, W = 1920, H = 1080;
+      const bgIdx = getSelectedPhotoBgIdx();
+      let fps = 30;
+      try { const seqInf = await refreshProjectInfo(); if (seqInf && seqInf.ok && seqInf.data && Number(seqInf.data.fps) >= 12) fps = Number(seqInf.data.fps); } catch (_) {}
+      const W = 1920, H = 1080;
       const frames = Math.round(dur * fps);
       const bar = document.getElementById("photoProgress");
       const bin = requireFfmpeg();
-      const out = path.join(getAssetsDir("PhotoTemplates"), cacheName("photo_tpl_"+tpl.id,[frames,W,H,fps,cap,targetCount,loadedPhotos.slice(0,targetCount).map(fingerprint)],"mp4"));
+      const photoMeta = loadedPhotos.slice(0, targetCount).map((p) => [fingerprint(p), p.panX ?? 0.5, p.panY ?? 0.5, p.zoom ?? 1, !!p.fit]);
+      const out = path.join(getAssetsDir("PhotoTemplates"), cacheName("photo_tpl_"+tpl.id,[frames,W,H,fps,cap,targetCount,bgIdx,photoMeta],"mp4"));
 
       toast(`⏳ جاري تجهيز القالب #${tpl.id} (${dur}ث)...`);
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -5654,9 +5930,8 @@ ${clipsXml}
       const photos = loadedPhotos.slice(), count = targetCount;
       await encodeFrames(bin,out,cv,fps,frames,false,f => {
         const t = f / Math.max(1, frames - 1);
-        
         c2.clearRect(0,0,W,H); c2.save();
-        tpl.draw(c2,W,H,photos,t,cap,count);
+        tpl.draw(c2,W,H,photos,t,cap,count,bgIdx);
         c2.restore();
       },p => { if (bar) bar.style.width = Math.round(p*100) + "%"; });
       if (bar) bar.style.width = "100%";
@@ -5664,6 +5939,115 @@ ${clipsXml}
       setTimeout(() => { if (bar) bar.style.width = "0%"; }, 1000);
       if (res && res.ok) toast(`✅ تم إدراج قالب الصور #${tpl.id} على V${(res.data && res.data.trackIndex !== undefined ? res.data.trackIndex : track) + 1}!`);
       else toast((res && res.error) || "فشل إدراج القالب", true);
+    }
+
+    let queuedTemplateVideo = null;
+    function openPhotoTemplatesView() {
+      const libTab = document.querySelector('.ml-tab[data-tab="lib"]');
+      if (libTab) libTab.click();
+      const subBtn = document.querySelector('.sub-tab-btn[data-sub="libPanePhotos"]');
+      if (subBtn) subBtn.click();
+    }
+    window.ML_SEND_TO_PHOTO_TPL = async (diskPath) => {
+      await addPhotoFromDiskPath(diskPath);
+      activePhotoIdx = Math.max(0, loadedPhotos.length - 1);
+      syncPhotoAdjustControls();
+      toast(`✅ تمت إضافة الصورة لقوالب الصور (الإجمالي: ${loadedPhotos.length}) — تقدر تضيف صور تانية أو تفتح مكتبتي ← قوالب الصور.`);
+    };
+    window.ML_SEND_TO_VIDEO_TPL = async (diskPath, title) => {
+      queuedTemplateVideo = { mediaPath: diskPath, inPointSec: 0, durationSec: 6, fps: 30, trackIndex: 1, title: title || "" };
+      // Extract preview frame so user sees the video inside the template preview
+      try {
+        await ensureFreshProjectDir();
+        const prevPng = path.join(os.tmpdir(), `ml_vidprev_${Date.now()}.png`);
+        await new Promise((ok, fail) => cp.execFile(requireFfmpeg(), ["-y", "-v", "error", "-ss", "0.5", "-i", diskPath, "-vframes", "1", prevPng], { windowsHide: true }, (err) => err ? fail(err) : ok()));
+        await addPhotoFromDiskPath(prevPng);
+        activePhotoIdx = Math.max(0, loadedPhotos.length - 1);
+        syncPhotoAdjustControls();
+      } catch (_) {}
+      openPhotoTemplatesView();
+      toast("🎬 الفيديو جاهز في قالب الفيديو! اختر الخلفية واضغط '🎥 إدراج الفيديو داخل قالب متحرك'.");
+    };
+
+    async function renderVideoClipWithFrameTemplate() {
+      await ensureFreshProjectDir();
+      if (!hasNode) return toast("متاح داخل Premiere Pro فقط", true);
+      let vid = null;
+      if (queuedTemplateVideo && queuedTemplateVideo.mediaPath && fs.existsSync(queuedTemplateVideo.mediaPath)) {
+        vid = Object.assign({}, queuedTemplateVideo);
+        try {
+          const seqInf = await refreshProjectInfo();
+          if (seqInf && seqInf.ok && seqInf.data && Number(seqInf.data.fps) >= 12) vid.fps = Number(seqInf.data.fps);
+        } catch (_) {}
+        const userDur = Number(document.getElementById("numPhotoDur")?.value);
+        if (Number.isFinite(userDur) && userDur >= 1) vid.durationSec = Math.min(45, userDur);
+        queuedTemplateVideo = null;
+      } else {
+        const selRes = await evalPpro("MediaLabPPRO.getSelectedMediaItems()");
+        const items = (selRes && selRes.ok && selRes.data && Array.isArray(selRes.data.items)) ? selRes.data.items : [];
+        vid = items.find((it) => it && it.mediaPath && fs.existsSync(it.mediaPath) && /\.(mp4|mov|mkv|avi|webm|mxf|mts|m4v|wmv)$/i.test(it.mediaPath));
+      }
+      if (!vid) return toast("حدد كليب فيديو مقصوص على التايملاين أو أرسل فيديو من تبويب ميديا أولاً.", true);
+      const dur = Math.max(0.5, Math.min(45, Number(vid.durationSec) || 5));
+      const inSec = Math.max(0, Number(vid.inPointSec) || 0);
+      const fps = Math.max(12, Number(vid.fps) || 30);
+      const bgIdx = getSelectedPhotoBgIdx() >= 0 ? getSelectedPhotoBgIdx() : 0;
+      const cap = (document.getElementById("inpPhotoCaption")?.value || "").trim();
+      const targetTrack = Math.max(1, Number(document.getElementById("selPhotoTrack")?.value) || (Number(vid.trackIndex) + 1));
+      const bar = document.getElementById("photoProgress");
+      const bin = requireFfmpeg();
+      const W = 1920, H = 1080;
+      const frames = Math.round(dur * fps);
+      toast(`🎥 جاري تركيب الفيديو (${dur.toFixed(1)}ث) داخل الفريم والخلفية المتحركة...`);
+
+      // 1) Render animated documentary background with sleek frame border & caption
+      const bgTmp = path.join(os.tmpdir(), `ml_vid_bg_${Date.now()}.mp4`);
+      const outMp4 = path.join(getAssetsDir("PhotoTemplates"), `video_frame_${Date.now()}.mp4`);
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const c2 = cv.getContext("2d", { willReadFrequently: true });
+      const bgObj = MLGraphics.backgrounds[bgIdx] || MLGraphics.backgrounds[0];
+      const boxW = 1440, boxH = 810, boxX = Math.round((W - boxW) / 2), boxY = cap ? 68 : Math.round((H - boxH) / 2);
+      try {
+        await encodeFrames(bin, bgTmp, cv, fps, frames, false, (f) => {
+          const t = f / Math.max(1, frames - 1);
+          c2.clearRect(0, 0, W, H);
+          bgObj.draw(c2, W, H, t);
+          // Sleek white gallery frame + shadow behind video window
+          c2.save();
+          c2.shadowColor = "rgba(0,0,0,0.72)"; c2.shadowBlur = 46; c2.shadowOffsetY = 16;
+          c2.fillStyle = "#ffffff";
+          c2.fillRect(boxX - 14, boxY - 14, boxW + 28, boxH + 28);
+          c2.restore();
+          if (cap) {
+            c2.fillStyle = "rgba(10,17,24,0.86)";
+            c2.fillRect(300, 916, 1320, 96);
+            c2.fillStyle = "#ffbb62";
+            c2.fillRect(300, 916, 1320, 6);
+            c2.fillStyle = "#fff8e9";
+            c2.font = '700 54px "Cairo",sans-serif';
+            c2.textAlign = "center"; c2.textBaseline = "middle";
+            c2.fillText(cap, W / 2, 968, 1240);
+          }
+        }, (p) => { if (bar) bar.style.width = Math.round(p * 60) + "%"; });
+
+        // 2) Composite the exact cut video segment inside the frame via FFmpeg
+        const fc = `[1:v]trim=start=${inSec.toFixed(3)}:duration=${dur.toFixed(3)},setpts=PTS-STARTPTS,fps=${fps},scale=${boxW}:${boxH}:force_original_aspect_ratio=increase,crop=${boxW}:${boxH}[fg];[0:v][fg]overlay=${boxX}:${boxY}:shortest=1[v]`;
+        await new Promise((ok, fail) => {
+          const p = cp.execFile(bin, [
+            "-y", "-v", "error", "-i", bgTmp, "-i", vid.mediaPath,
+            "-filter_complex", fc, "-map", "[v]",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "18", "-movflags", "+faststart", "-an", outMp4
+          ], { windowsHide: true }, (err) => err ? fail(err) : ok());
+          ML_CANCEL.trackProc(p);
+        });
+        if (bar) bar.style.width = "100%";
+        const res = await evalPpro(`MediaLabPPRO.insertMediaAtTime(${JSON.stringify(outMp4)}, ${targetTrack}, ${Number(vid.startSec) || 0}, true)`);
+        setTimeout(() => { if (bar) bar.style.width = "0%"; }, 1000);
+        if (res && res.ok) toast(`✅ تم إدراج قالب الفيديو على V${targetTrack + 1} بنفس توقيت المقطع!`);
+        else toast((res && res.error) || "فشل إدراج قالب الفيديو", true);
+      } finally {
+        try { if (fs.existsSync(bgTmp)) fs.unlinkSync(bgTmp); } catch (_) {}
+      }
     }
 
     document.addEventListener("DOMContentLoaded", () => {
@@ -5699,8 +6083,10 @@ ${clipsXml}
         });
       }
 
-      // Instant native browser Ctrl+V paste when Photo Templates pane is visible!
+      // Instant native browser Ctrl+V paste when Photo Templates pane is visible (NEVER intercept inside text inputs!)
       window.addEventListener("paste", async (e) => {
+        const tg = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+        if (tg === "INPUT" || tg === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
         const pane = document.getElementById("libPanePhotos");
         const libTab = document.getElementById("tab-lib");
         if (!pane || !pane.classList.contains("active") || !libTab || !libTab.classList.contains("active")) return;
@@ -5713,6 +6099,104 @@ ${clipsXml}
           e.preventDefault();
           btnPaste.click();
         }
+      });
+
+      // Grab selected image(s) from Premiere Timeline or Project Bin
+      const btnGrabPpro = document.getElementById("btnPhotoGrabPremiere");
+      if (btnGrabPpro) btnGrabPpro.addEventListener("click", async () => {
+        if (!hasNode) return toast("متاح داخل Premiere Pro فقط", true);
+        try {
+          const res = await evalPpro("MediaLabPPRO.getSelectedMediaItems()");
+          const items = (res && res.ok && res.data && Array.isArray(res.data.items)) ? res.data.items : [];
+          const imgs = items.filter((it) => it && it.mediaPath && fs.existsSync(it.mediaPath) && /\.(png|jpe?g|webp|bmp|gif)$/i.test(it.mediaPath));
+          if (!imgs.length) return toast("حدد صورة على التايملاين أو في الـ Project Bin أولاً (أو استخدم 'التقاط لقطة من المؤشر' للفيديو).", true);
+          for (const it of imgs) await addPhotoFromDiskPath(it.mediaPath);
+          activePhotoIdx = Math.max(0, loadedPhotos.length - 1);
+          syncPhotoAdjustControls();
+          toast(`✅ تم سحب ${imgs.length} صورة من بريمير مباشرة!`);
+        } catch (e) { toast(e.message, true); }
+      });
+
+      // Capture exact video frame at Premiere playhead via FFmpeg
+      const btnCapFrame = document.getElementById("btnPhotoCaptureFrame");
+      if (btnCapFrame) btnCapFrame.addEventListener("click", async () => {
+        if (!hasNode) return toast("متاح داخل Premiere Pro فقط", true);
+        try {
+          const res = await evalPpro("MediaLabPPRO.getSelectedMediaItems()");
+          const items = (res && res.ok && res.data && Array.isArray(res.data.items)) ? res.data.items : [];
+          const cl = items.find((it) => it && it.mediaPath && fs.existsSync(it.mediaPath));
+          if (!cl) return toast("ضع المؤشر فوق فيديو أو صورة على التايملاين أولاً.", true);
+          if (/\.(png|jpe?g|webp|bmp|gif)$/i.test(cl.mediaPath)) {
+            await addPhotoFromDiskPath(cl.mediaPath);
+            activePhotoIdx = Math.max(0, loadedPhotos.length - 1);
+            syncPhotoAdjustControls();
+            return toast("✅ تم سحب الصورة من مكان المؤشر!");
+          }
+          const offsetInFile = Math.max(0, (Number(cl.inPointSec) || 0) + Math.max(0, (Number(cl.playheadSec) || 0) - (Number(cl.startSec) || 0)));
+          await ensureFreshProjectDir();
+          const outPng = path.join(getAssetsDir("PhotoTemplates"), `frame_${Date.now()}.png`);
+          toast("🎞 جاري التقاط الفريم من الفيديو...");
+          await new Promise((ok, fail) => cp.execFile(requireFfmpeg(), ["-y", "-v", "error", "-ss", offsetInFile.toFixed(3), "-i", cl.mediaPath, "-vframes", "1", outPng], { windowsHide: true }, (err) => err ? fail(err) : ok()));
+          await addPhotoFromDiskPath(outPng);
+          activePhotoIdx = Math.max(0, loadedPhotos.length - 1);
+          syncPhotoAdjustControls();
+          toast("✅ تم التقاط اللقطة وإضافتها للقالب فوراً!");
+        } catch (e) { toast(e.message, true); }
+      });
+
+      // Pan / Zoom / Fit sliders & Background selector & Mouse Drag inside preview canvas
+      const updateActivePhotoProp = (fn) => {
+        const p = loadedPhotos[activePhotoIdx] || loadedPhotos[0];
+        if (!p) return;
+        fn(p);
+        renderMainPhotoPreview();
+      };
+      const rx = document.getElementById("rngPhotoPanX");
+      const ry = document.getElementById("rngPhotoPanY");
+      const rz = document.getElementById("rngPhotoZoom");
+      const cf = document.getElementById("chkPhotoFit");
+      const selBg = document.getElementById("selPhotoBg");
+      const btnResetPan = document.getElementById("btnPhotoResetPan");
+      if (rx) rx.addEventListener("input", () => updateActivePhotoProp((p) => { p.panX = Number(rx.value) / 100; }));
+      if (ry) ry.addEventListener("input", () => updateActivePhotoProp((p) => { p.panY = Number(ry.value) / 100; }));
+      if (rz) rz.addEventListener("input", () => updateActivePhotoProp((p) => { p.zoom = Number(rz.value) / 100; }));
+      if (cf) cf.addEventListener("change", () => updateActivePhotoProp((p) => { p.fit = !!cf.checked; }));
+      if (selBg) selBg.addEventListener("change", () => { renderMainPhotoPreview(); renderPhotoTemplatesGrid(); });
+      if (btnResetPan) btnResetPan.addEventListener("click", () => {
+        updateActivePhotoProp((p) => { p.panX = 0.5; p.panY = 0.5; p.zoom = 1; p.fit = false; });
+        syncPhotoAdjustControls();
+      });
+
+      const prevCv = document.getElementById("photoPreviewCanvas");
+      if (prevCv) {
+        let dragging = false, sx = 0, sy = 0, startPanX = 0.5, startPanY = 0.5;
+        prevCv.addEventListener("mousedown", (ev) => {
+          const p = loadedPhotos[activePhotoIdx] || loadedPhotos[0];
+          if (!p) return;
+          dragging = true; sx = ev.clientX; sy = ev.clientY;
+          startPanX = p.panX != null ? p.panX : 0.5;
+          startPanY = p.panY != null ? p.panY : 0.5;
+          prevCv.style.cursor = "grabbing";
+        });
+        window.addEventListener("mousemove", (ev) => {
+          if (!dragging) return;
+          const p = loadedPhotos[activePhotoIdx] || loadedPhotos[0];
+          if (!p) return;
+          p.panX = Math.max(0, Math.min(1, startPanX - (ev.clientX - sx) / 180));
+          p.panY = Math.max(0, Math.min(1, startPanY - (ev.clientY - sy) / 140));
+          syncPhotoAdjustControls();
+          renderMainPhotoPreview();
+        });
+        window.addEventListener("mouseup", () => { if (dragging) { dragging = false; prevCv.style.cursor = "grab"; } });
+      }
+
+      const btnRenderVid = document.getElementById("btnRenderVideoTpl");
+      if (btnRenderVid) btnRenderVid.addEventListener("click", async () => {
+        if (btnRenderVid.disabled) return;
+        btnRenderVid.disabled = true;
+        try { await renderVideoClipWithFrameTemplate(); }
+        catch (e) { toast(e.message, true); }
+        finally { btnRenderVid.disabled = false; }
       });
 
       const inpCap = document.getElementById("inpPhotoCaption");
@@ -6344,7 +6828,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const dur = Math.max(2, Math.min(10, Number(document.getElementById("numLikeSubDur")?.value) || 4));
       const track = Number(document.getElementById("selLikeSubTrack")?.value || 1);
       const opts = getOpts();
-      const W = 1920, H = 1080, fps = 30;
+      const W = 1920, H = 1080; let fps = 30;
+      try { const seqInf = await refreshProjectInfo(); if (seqInf && seqInf.ok && seqInf.data && Number(seqInf.data.fps) >= 12) fps = Number(seqInf.data.fps); } catch (_) {}
       const frames = Math.round(dur * fps);
 
       try {

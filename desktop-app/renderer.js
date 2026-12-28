@@ -228,6 +228,11 @@
     setDot("stNode", st.nodeSource !== "missing", "stNodeTxt", sourceLabel(st.nodeSource));
     setDot("stWhisper", st.whisperReady && st.mcpSdkReady, "stWhisperTxt", st.whisperReady && st.mcpSdkReady ? t("whisper_ok") : t("whisper_missing"));
     setDot("stCf", st.cloudflaredSource !== "missing", "stCfTxt", sourceLabel(st.cloudflaredSource));
+    if (st.tunnelRunning) {
+      btnStart.disabled = true;
+      btnStop.disabled = false;
+      if (st.tunnelUrl) { txtUrl.value = st.tunnelUrl; urlBox.classList.remove("hidden"); }
+    }
   }
 
   api.onRuntimeProgress((msg) => {
@@ -330,6 +335,26 @@
     navigator.clipboard.writeText(txtUrl.value);
     showToast(t("copied_url"));
   });
+
+  // Load & save optional permanent Cloudflare Named Tunnel config
+  const inpCfUrl = document.getElementById("txtCfCustomUrl");
+  const inpCfTok = document.getElementById("txtCfTunnelToken");
+  const btnSaveCf = document.getElementById("btnSaveCfTunnel");
+  if (api.getTunnelConfig && inpCfUrl && inpCfTok) {
+    api.getTunnelConfig().then((cfg) => {
+      if (cfg && cfg.cfCustomUrl) inpCfUrl.value = cfg.cfCustomUrl;
+      if (cfg && cfg.cfTunnelToken) inpCfTok.value = cfg.cfTunnelToken;
+    }).catch(() => {});
+  }
+  if (btnSaveCf && api.saveTunnelConfig) {
+    btnSaveCf.addEventListener("click", async () => {
+      const res = await api.saveTunnelConfig({
+        cfCustomUrl: inpCfUrl ? inpCfUrl.value.trim() : "",
+        cfTunnelToken: inpCfTok ? inpCfTok.value.trim() : "",
+      });
+      showToast(res && res.ok ? "✅ تم حفظ إعدادات الرابط الدائم!" : ("❌ " + (res?.error || "Error")));
+    });
+  }
   document.getElementById("btnCopyAntigravity").addEventListener("click", async () => {
     await api.copyAntigravityConfig();
     showToast(t("copied_ag"));

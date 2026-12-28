@@ -218,13 +218,25 @@ function scriptMarks(script,words,allowed){
  function match(text,start){
    const seq=tokens(text).map(norm).filter(Boolean).slice(0,12);
    if(!seq.length)return -1;
-   for(let i=start;i+seq.length<=keys.length;i++){
-     if(keys[i]===seq[0]&&seq.every((k,j)=>keys[i+j]===k&&(!j||words[i+j].start-words[i+j-1].end<1.25)))return i;
-   }
-   if(start>0){
-     for(let i=0;i<start&&i+seq.length<=keys.length;i++){
-       if(keys[i]===seq[0]&&seq.every((k,j)=>keys[i+j]===k&&(!j||words[i+j].start-words[i+j-1].end<1.25)))return i;
+   const checkExact=(i)=>keys[i]===seq[0]&&seq.every((k,j)=>keys[i+j]===k&&(!j||words[i+j].start-words[i+j-1].end<2.6));
+   for(let i=start;i+seq.length<=keys.length;i++){ if(checkExact(i))return i; }
+   for(let i=0;i<start&&i+seq.length<=keys.length;i++){ if(checkExact(i))return i; }
+   if(seq.length>=2){
+     let bestIdx=-1,bestScore=0;
+     const win=Math.min(seq.length+3,14);
+     for(let i=0;i<keys.length;i++){
+       let hits=0,lastPos=i-1;
+       for(const tok of seq){
+         for(let p=lastPos+1;p<Math.min(keys.length,i+win);p++){
+           if(keys[p]===tok||(tok.length>=4&&keys[p].length>=4&&(keys[p].includes(tok)||tok.includes(keys[p])))){
+             hits++;lastPos=p;break;
+           }
+         }
+       }
+       const ratio=hits/seq.length;
+       if(ratio>=0.72&&hits>=2&&ratio>bestScore){bestScore=ratio;bestIdx=i;if(ratio>=0.99)break;}
      }
+     if(bestIdx>=0)return bestIdx;
    }
    return -1;
  }
@@ -240,10 +252,13 @@ function scriptMarks(script,words,allowed){
      (tokens(line).length<=7&&lines[l+1]&&tokens(lines[l+1]).length>=5&&!/[،.!؟?؛]$/.test(line)));
    const use=natural&&!label&&tokens(line).length>8?fragment:line;
    let at=match(use,cursor);
-   if(at<0&&label&&lines[l+1]){
-     // Unspoken labels only go on the first anchored phrase in the following paragraph.
-     const next=clean(lines[l+1]).split(/\s+/).slice(0,5);
-     if(next.length>=2)at=match(next.join(" "),cursor);
+   if(at<0&&(label||standalone)&&lines[l+1]){
+     const nextToks=clean(lines[l+1]).split(/\s+/).filter(Boolean).slice(0,18);
+     for(let wOff=0;wOff+2<nextToks.length&&at<0;wOff+=2){
+       const cand=nextToks.slice(wOff,wOff+4).join(" ");
+       const hit=match(cand,0);
+       if(hit>=0){ at=Math.max(0,hit-wOff); break; }
+     }
    }
    const add=(text,start,isHead,importance)=>{
      const type=isHead?"section_heading":"key_concept";

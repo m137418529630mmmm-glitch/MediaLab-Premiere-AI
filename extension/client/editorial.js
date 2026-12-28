@@ -95,9 +95,12 @@ function render(cv,s,o={},t,tm){
  const size=big?172:93;
  c.save();c.scale(k,k);c.font='800 '+size+'px "'+font+'",sans-serif';
  const r=Math.min(big?548:463,Math.max(big?286:165,c.measureText(main).width/2+20,sub?Math.min(420,sub.length*10):0));
- const margin=r+(big?196:174);
- c.translate(o.position==="right"?w-margin:o.position==="left"?margin:w/2,big?h*.475:h*.766);
- const uScale=Math.max(.4,Math.min(1.5,(Number(o.scale)||100)/100));c.translate((i%2?75:-70)*(1-p),55*(1-p));c.scale((.91+.09*p)*uScale,(.91+.09*p)*uScale);
+ const uScale=Math.max(.4,Math.min(1.5,(Number(o.scale)||100)/100));
+ const edgeM=w*.0625;
+ const posX=o.position==="right"?w-edgeM-r*uScale:o.position==="left"?edgeM+r*uScale:w/2;
+ const posY=big?h*.475:h*.88-72*uScale;
+ c.translate(posX,posY);
+ c.translate((i%2?75:-70)*(1-p),55*(1-p));c.scale((.91+.09*p)*uScale,(.91+.09*p)*uScale);
  c.globalAlpha=cap(q*4);c.lineJoin="round";c.lineCap="round";
  const write=(txt,x,y,sz,col,max=2*r,out,l)=>type(c,txt,font,sz,max,x,y,col,out,l);
  const label=(y,col,sz=big?45:35)=>{if(!sub)return;c.save();c.globalAlpha*=sp;shadow(c,"#000d",3,8);type(c,sub,"IBM Plex Sans Arabic",sz,2*r,0,y+18*(1-sp),col);c.restore();};

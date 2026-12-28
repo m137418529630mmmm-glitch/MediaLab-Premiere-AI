@@ -33,27 +33,30 @@ When the user invokes MediaLab MCP in Gemini (e.g., "ابدأ بريمير", "ا
   **NEVER invent, summarize, rephrase, or write creative highlight text from your own imagination.** Every single highlight caption placed via `add_graphic` MUST be an **exact verbatim substring** spoken by the narrator in the audio, with **NO trailing or leading punctuation** (no `.`, `,`, `،`, `؛`, `:`, `!`, `؟`, `-`).
 - **STRICT RULE #3 — EXACT SPEECH ONSET TIMING & ZERO OVERLAP:**
   Each highlight caption MUST appear at the exact moment the narrator starts speaking its first word (never before), and must end at least `0.08s` before the next caption starts.
-- **Do NOT call `transcribe_timeline_audio` (Whisper).** Perform transcription, proofreading, and highlight selection directly inside Gemini.
+- **EXACT WORD-LEVEL TIMING FOR CAPTIONS:** ALWAYS call **`transcribe_timeline_audio`** first (runs offline Whisper locally with zero API key, or Groq Whisper if configured) to obtain exact millisecond word-level timestamps on the Premiere timeline so Highlight Captions NEVER drift! You may also use `export_timeline_audio_clip` if you want to hear tone/emphasis, then pass exact word-onset `startSec` and `durationSec` into **`add_graphics_batch`** (which also auto-snaps captions to exact word onset and prevents overlaps).
 - If the user has not attached the audio yet, call **`export_timeline_audio_clip`** (local FFmpeg, zero API) to export a tiny compressed `.mp3` into the active project's **`<ProjectFolder>/MediaLab AI Studio/MCP/output`** folder (tell the user they can open it in 1 click via **Open MCP Folder** in MediaLab AI Studio) and ask them to drop it into chat.
 - Before placing highlights/titles on the timeline, ask concisely:
   1. **الجزء الزمني:** هل نطبّق على الفيديو بالكامل أم على جزء محدد؟
   2. **التراك المستهدف:** `V4` للكابشن المميز و`V5` للعناوين (الافتراضي)، أم تراك آخر؟
   3. **فئات الكابشن المميز:** أي الفئات تريد إبرازها؟ (`أرقام`، `قياسات`، `أسعار`، `شخصيات`، `أماكن`، `عبارات مفتاحية`، `عناوين فقرات` — أم الكل؟)
   4. **أسلوب القوالب والحجم:** هل نوزّع القوالب عشوائيًا أم قالبًا محددًا (عبر `list_graphic_styles`)؟ وما الحجم المناسب (`70%` صغير، `85%` متوسط، `100%` كبير)؟
-- Once confirmed, execute via `add_graphic` (moving `set_playhead` to each exact spoken timestamp).
+- Once confirmed, ALWAYS execute via **`add_graphics_batch`** (sending all titles and highlights in 1–2 batch calls instead of calling `set_playhead` + `add_graphic` one by one!).
 
-### If the user chooses (2) — Full-Video Varied Music + Harmonic Crossfade + Dynamic Voice Ducking
-- **STRICT RULE — FULL VIDEO COVERAGE & VARIETY:**
-  - NEVER put only a single short music track that stops halfway through the video or repeats one monotonous loop from start to end.
-  - Call `get_timeline_info` and `watch_timeline_scene` across the **entire video** (`0:00` to `durationSec`) to map every section/paragraph and its emotional mood (e.g., intro curiosity, technical explanation, tension/challenge, climax/reveal, warm outro).
-  - Plan **2 to 4+ distinct music tracks** matching the style of the video and each section's mood. You may cleanly reuse an earlier track in a later section with a matching mood, while keeping sections varied.
+### If the user chooses (2) — Cinematic Documentary Music Direction + Smart Cutting + Dynamic Voice Ducking
+- **STRICT RULE #1 — CINEMATIC, ATMOSPHERIC QUALITY (ZERO CHEESY BEATS):**
+  - ALWAYS match the real emotional weight and genre of the video (documentary, mystery, history, engineering, thriller, storytelling).
+  - When generating music tracks with Gemini/Lyria, write rich **film-score / Netflix-documentary prompts**: subtle low cello/string ostinato, deep warm sub-bass pulse, muted hybrid percussion, restrained ambient synth pads, minimal piano — **100% instrumental, NO vocals, NO cheesy pop melodies, NO cartoonish/video-game loops, NO bright corporate ukulele jingles**.
+- **STRICT RULE #2 — STORY-ARC MAPPING & SMART TRACK CUTTING (`trimStartSec` + `gainDb`):**
+  - First read the voiceover arc (`transcribe_timeline_audio` / `export_timeline_audio_clip`) and `watch_timeline_scene` across the **entire video** (`0:00` to `durationSec`) to pinpoint exact narrative shifts (e.g., `00:00–00:25` quiet mysterious/curious hook -> `00:25–00:52` rising tension/excitement into the reveal -> mid-video documentary pulse -> dramatic climax -> warm reflective outro).
+  - **Listen to each music track and CUT it to fit the moment:** You do NOT have to start every track from `0:00`! Use **`trimStartSec`** and **`durationSec`** on each segment in `place_music_with_ducking` to cut straight to the quiet opening, suspenseful build, or energetic drop so musical transitions hit right on the narrator's turning points, and use **`gainDb`** (e.g. `-3` for quiet intro, `+1.5` for climax) to sculpt dynamic energy!
+  - Plan **3 to 5 distinct mood-matched tracks** covering 0:00 to the very last second (alternating cleanly without monotony).
 - Ask concisely before placing:
   1. **نطاق المشاهد:** هل نغطي الفيديو بالكامل من البداية للنهاية (الافتراضي) أم جزءًا محددًا؟
   2. **التراك ومستوى الخفض الأساسي:** هل ندرج المزيج النهائي على تراك `A2` بمستوى `-20 dB` مع خفض ديناميكي تلقائي يتبع علو وانخفاض صوت المعلق؟
-- Generate the tailored music tracks directly inside Gemini for each section mood, and ask the user to save them in the active project's **`<ProjectFolder>/MediaLab AI Studio/MCP/input`** folder.
-- Call **`place_music_with_ducking`** passing the ordered **`tracks`** array (`[{ filePath, durationSec, mood }, ...]`), `totalDurationSec`, `crossfadeSec: 3.0`, and `dynamicDucking: true`. MCP will automatically:
-  1. Cover the entire video to the very last second,
-  2. Blend every track transition with a smooth harmonic `acrossfade` (zero abrupt cuts),
+- Generate the tailored cinematic music tracks directly inside Gemini for each narrative mood, and ask the user to save them in the active project's **`<ProjectFolder>/MediaLab AI Studio/MCP/input`** folder.
+- Call **`place_music_with_ducking`** passing the ordered **`tracks`** array (`[{ filePath, trimStartSec, durationSec, gainDb, mood }, ...]`), `totalDurationSec`, `crossfadeSec: 2.5`, and `dynamicDucking: true`. MCP will automatically:
+  1. Cut each track at its exact `trimStartSec` and `durationSec` to hit every emotional beat,
+  2. Blend every transition with a smooth sinusoidal `acrossfade` (zero abrupt cuts),
   3. Analyze the narrator's voiceover loudness on `A1` and dynamically duck the music **even lower whenever the narrator's voice drops**, while letting it breathe gently during pauses.
 
 ### If the user chooses (3) — Visual Inspection & Frame Cutting (Zero-API)

@@ -2771,8 +2771,110 @@ if (isAudioOnly) {
     }
   }
 
+  function getSelectedMediaItems() {
+    try {
+      var seq = app.project.activeSequence;
+      var fps = 30;
+      var playheadSec = 0;
+      var items = [];
+      if (seq) {
+        try {
+          var tpf = Number(seq.timebase);
+          if (tpf > 0) fps = Math.round((254016000000 / tpf) * 100) / 100;
+        } catch (_) {}
+        try { playheadSec = Number(seq.getPlayerPosition().seconds) || 0; } catch (_) {}
+        for (var v = seq.videoTracks.numTracks - 1; v >= 0; v--) {
+          var vt = seq.videoTracks[v];
+          for (var c = 0; c < vt.clips.numItems; c++) {
+            var cl = vt.clips[c];
+            if (!cl.isSelected()) continue;
+            var mp = "";
+            try { if (cl.projectItem && cl.projectItem.getMediaPath) mp = String(cl.projectItem.getMediaPath() || ""); } catch (_) {}
+            if (!mp) continue;
+            items.push({
+              source: "timeline_selected",
+              name: String(cl.name || ""),
+              mediaPath: mp,
+              trackIndex: v,
+              startSec: Number(cl.start.seconds) || 0,
+              endSec: Number(cl.end.seconds) || 0,
+              durationSec: Math.max(0.1, (Number(cl.end.seconds) || 0) - (Number(cl.start.seconds) || 0)),
+              inPointSec: Number(cl.inPoint.seconds) || 0,
+              outPointSec: Number(cl.outPoint.seconds) || 0,
+              playheadSec: playheadSec,
+              fps: fps
+            });
+          }
+        }
+        // Fallback: clip directly under playhead on topmost video track
+        if (!items.length) {
+          for (var v2 = seq.videoTracks.numTracks - 1; v2 >= 0; v2--) {
+            var vt2 = seq.videoTracks[v2];
+            for (var c2 = 0; c2 < vt2.clips.numItems; c2++) {
+              var cl2 = vt2.clips[c2];
+              var s2 = Number(cl2.start.seconds) || 0, e2 = Number(cl2.end.seconds) || 0;
+              if (s2 <= playheadSec + 0.04 && e2 >= playheadSec - 0.04) {
+                var mp2 = "";
+                try { if (cl2.projectItem && cl2.projectItem.getMediaPath) mp2 = String(cl2.projectItem.getMediaPath() || ""); } catch (_) {}
+                if (mp2) {
+                  items.push({
+                    source: "timeline_playhead",
+                    name: String(cl2.name || ""),
+                    mediaPath: mp2,
+                    trackIndex: v2,
+                    startSec: s2,
+                    endSec: e2,
+                    durationSec: Math.max(0.1, e2 - s2),
+                    inPointSec: Number(cl2.inPoint.seconds) || 0,
+                    outPointSec: Number(cl2.outPoint.seconds) || 0,
+                    playheadSec: playheadSec,
+                    fps: fps
+                  });
+                  break;
+                }
+              }
+            }
+            if (items.length) break;
+          }
+        }
+      }
+      // Also check selected items in Project Bin if still empty
+      if (!items.length && app.getCurrentProjectViewSelection) {
+        try {
+          var sel = app.getCurrentProjectViewSelection();
+          if (sel && sel.length) {
+            for (var bi = 0; bi < sel.length; bi++) {
+              var pi = sel[bi];
+              var bmp = "";
+              try { if (pi && pi.getMediaPath) bmp = String(pi.getMediaPath() || ""); } catch (_) {}
+              if (bmp) {
+                items.push({
+                  source: "project_bin",
+                  name: String(pi.name || ""),
+                  mediaPath: bmp,
+                  trackIndex: 1,
+                  startSec: playheadSec,
+                  endSec: playheadSec + 5,
+                  durationSec: 5,
+                  inPointSec: 0,
+                  outPointSec: 5,
+                  playheadSec: playheadSec,
+                  fps: fps
+                });
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      return ok({ items: items, fps: fps, playheadSec: playheadSec });
+    } catch (e) {
+      return fail("getSelectedMediaItems error: " + e.toString());
+    }
+  }
+
   return {
     getProjectInfo: getProjectInfo,
+    getSelectedMediaItems: getSelectedMediaItems,
     getFirstMediaPathForSilence: getFirstMediaPathForSilence,
     importAndInsertMedia: importAndInsertMedia,
     checkOverlayPlan: checkOverlayPlan,

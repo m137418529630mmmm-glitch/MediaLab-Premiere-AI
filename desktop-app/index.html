@@ -13,7 +13,7 @@
         <img src="./mp-icon.png" alt="MP" class="brand-logo" />
         <div>
           <div class="brand-title">MediaLab AI Studio</div>
-          <div class="brand-sub" id="sidebarVersion">Version v1.0.29</div>
+          <div class="brand-sub" id="sidebarVersion">Version v1.0.30</div>
         </div>
       </div>
 
@@ -89,6 +89,16 @@
             </div>
           </div>
 
+          <details style="margin:10px 0;padding:8px 10px;border:1px solid rgba(255,255,255,0.08);border-radius:8px;background:rgba(255,255,255,0.02);">
+            <summary style="cursor:pointer;font-size:12px;color:#93c5fd;font-weight:600;">🔒 Permanent Fixed URL (Optional Cloudflare Named Tunnel — رابط ثابت للأبد)</summary>
+            <p style="font-size:11px;color:#94a3b8;margin:6px 0 8px;">By default, closing this window keeps your tunnel running in the System Tray so the link stays active. For a 100% permanent URL that survives PC restarts, paste your free Cloudflare Named Tunnel domain &amp; token below (point it to http://127.0.0.1:47891):</p>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <input type="text" id="txtCfCustomUrl" placeholder="Custom Domain URL (e.g. https://mcp.yourdomain.com)" style="padding:7px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.12);background:#0f172a;color:#f1f5f9;font-size:12px;" />
+              <input type="password" id="txtCfTunnelToken" placeholder="Cloudflare Tunnel Token (leave blank for Quick Tunnel)" style="padding:7px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.12);background:#0f172a;color:#f1f5f9;font-size:12px;" />
+              <button id="btnSaveCfTunnel" class="btn btn-soft" type="button" style="align-self:flex-start;">💾 Save Permanent Tunnel</button>
+            </div>
+          </details>
+
           <pre id="tunnelLog" class="log-box" data-i18n="tunnel_ready">Ready to start...</pre>
         </div>
 
@@ -112,7 +122,7 @@
         </header>
 
         <div class="card">
-          <h2><span data-i18n="current_version_lbl">Current Version:</span> <span id="updCurrentVersion" style="color:#60a5fa;">v1.0.29</span></h2>
+          <h2><span data-i18n="current_version_lbl">Current Version:</span> <span id="updCurrentVersion" style="color:#60a5fa;">v1.0.30</span></h2>
           <p id="updStatusMsg" class="muted" data-i18n="upd_ready">Ready to check for updates.</p>
 
           <div id="updProgressWrap" class="progress-wrap hidden">

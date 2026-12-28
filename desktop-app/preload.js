@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("mediaLabAPI", {
 
   startTunnel: () => ipcRenderer.invoke("tunnel-start"),
   stopTunnel: () => ipcRenderer.invoke("tunnel-stop"),
+  getTunnelConfig: () => ipcRenderer.invoke("get-tunnel-config"),
+  saveTunnelConfig: (cfg) => ipcRenderer.invoke("save-tunnel-config", cfg),
   onTunnelLog: (cb) => ipcRenderer.on("tunnel-log", (_e, msg) => cb(msg)),
   onTunnelUrl: (cb) => ipcRenderer.on("tunnel-url", (_e, url) => cb(url)),
   onTunnelStopped: (cb) => ipcRenderer.on("tunnel-stopped", () => cb()),

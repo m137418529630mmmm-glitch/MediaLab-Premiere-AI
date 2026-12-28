@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, clipboard, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, clipboard, dialog, Tray, Menu } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const path = require("node:path");
 const fs = require("node:fs");
@@ -8,9 +8,50 @@ const { spawn, execFile } = require("node:child_process");
 
 const GITHUB_REPO = "m137418529630mmmm-glitch/MediaLab-Premiere-AI";
 let mainWindow = null;
+let tray = null;
+let isQuitting = false;
 let mcpProc = null;
 let tunnelProc = null;
 let currentTunnelToken = "";
+let currentTunnelUrl = "";
+
+function getMcpConfigPath() {
+  const appData = process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+  return path.join(appData, "MediaLab-Premiere-AI", "mcp-config.json");
+}
+
+function loadMcpConfig() {
+  const cfgPath = getMcpConfigPath();
+  let cfg = {};
+  try {
+    if (fs.existsSync(cfgPath)) cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8").replace(/^﻿/, ""));
+  } catch (_) {}
+  if (!cfg.token || typeof cfg.token !== "string" || !cfg.token.startsWith("ml_")) {
+    cfg.token = "ml_" + crypto.randomBytes(16).toString("hex");
+    try {
+      fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+      fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8");
+    } catch (_) {}
+  }
+  return {
+    token: cfg.token,
+    cfTunnelToken: String(cfg.cfTunnelToken || "").trim(),
+    cfCustomUrl: String(cfg.cfCustomUrl || "").trim().replace(/\/+$/, ""),
+  };
+}
+
+function saveMcpConfig(partial) {
+  const cur = loadMcpConfig();
+  const next = {
+    token: cur.token,
+    cfTunnelToken: partial.cfTunnelToken !== undefined ? String(partial.cfTunnelToken || "").trim() : cur.cfTunnelToken,
+    cfCustomUrl: partial.cfCustomUrl !== undefined ? String(partial.cfCustomUrl || "").trim().replace(/\/+$/, "") : cur.cfCustomUrl,
+  };
+  const cfgPath = getMcpConfigPath();
+  fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+  fs.writeFileSync(cfgPath, JSON.stringify(next, null, 2), "utf8");
+  return next;
+}
 
 function getResourcesRoot() {
   return app.isPackaged ? process.resourcesPath : path.resolve(__dirname, "..");
@@ -314,11 +355,50 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, "index.html"), {
     hash: openUpdates ? "updates" : "",
   });
+
+  mainWindow.on("close", (e) => {
+    if (!isQuitting && (tunnelProc || mcpProc)) {
+      e.preventDefault();
+      mainWindow.hide();
+      if (tray && process.platform === "win32" && typeof tray.displayBalloon === "function") {
+        try {
+          tray.displayBalloon({
+            title: "MediaLab AI Studio",
+            content: "MCP Tunnel ما زال يعمل في الخلفية للحفاظ على الرابط ثابتاً. اضغط على الأيقونة بجانب الساعة لإظهاره.",
+          });
+        } catch (_) {}
+      }
+    }
+  });
+}
+
+function createTray() {
+  if (tray) return;
+  const iconPath = path.join(__dirname, "mp-icon.png");
+  if (!fs.existsSync(iconPath)) return;
+  try {
+    tray = new Tray(iconPath);
+    tray.setToolTip("MediaLab AI Studio (MCP Tunnel)");
+    const showWin = () => {
+      if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+      mainWindow.show();
+      mainWindow.focus();
+    };
+    const menu = Menu.buildFromTemplate([
+      { label: "إظهار MediaLab AI Studio", click: showWin },
+      { type: "separator" },
+      { label: "إغلاق البرنامج نهائياً (Quit)", click: () => { isQuitting = true; stopTunnelProcesses(); app.quit(); } },
+    ]);
+    tray.setContextMenu(menu);
+    tray.on("click", showWin);
+    tray.on("double-click", showWin);
+  } catch (_) {}
 }
 
 function stopTunnelProcesses() {
   if (tunnelProc) { try { tunnelProc.kill(); } catch (_) {} tunnelProc = null; }
   if (mcpProc) { try { mcpProc.kill(); } catch (_) {} mcpProc = null; }
+  currentTunnelUrl = "";
 }
 
 function cleanupLegacyRuntimes() {
@@ -328,15 +408,35 @@ function cleanupLegacyRuntimes() {
   } catch (_) {}
 }
 
+const gotLock = typeof app.requestSingleInstanceLock === "function" ? app.requestSingleInstanceLock() : true;
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    } else {
+      createWindow();
+    }
+  });
+}
+
 app.whenReady().then(() => {
   cleanupLegacyRuntimes();
   createWindow();
+  createTray();
   setupAutoUpdater();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on("before-quit", () => stopTunnelProcesses());
+app.on("before-quit", () => {
+  isQuitting = true;
+  stopTunnelProcesses();
+});
 app.on("window-all-closed", () => {
+  if (!isQuitting && (tunnelProc || mcpProc)) return;
   stopTunnelProcesses();
   if (process.platform !== "darwin") app.quit();
 });
@@ -361,6 +461,7 @@ ipcMain.handle("get-status", async () => {
     extensionDest: p.extensionDest,
     serverMjs: p.serverMjs,
     tunnelRunning: Boolean(tunnelProc || mcpProc),
+    tunnelUrl: currentTunnelUrl,
   };
 });
 
@@ -589,8 +690,9 @@ ipcMain.handle("tunnel-start", async () => {
     return { ok: false };
   }
 
-  currentTunnelToken = "ml_" + crypto.randomBytes(16).toString("hex");
-  sendLog(`[INFO] تشغيل سيرفر MCP المحلي على المنفذ 47891...`);
+  const mcpCfg = loadMcpConfig();
+  currentTunnelToken = mcpCfg.token;
+  sendLog(`[INFO] تشغيل سيرفر MCP المحلي على المنفذ 47891 (توكن ثابت محفوظ)...`);
   mcpProc = spawn(p.node, [p.serverMjs, "--http", "--port", "47891"], {
     cwd: p.mcpDir, windowsHide: true, env: { ...process.env, MEDIALAB_TOKEN: currentTunnelToken },
   });
@@ -620,15 +722,28 @@ ipcMain.handle("tunnel-start", async () => {
     return {ok:false};
   }
 
-  sendLog(`[INFO] جاري إنشاء رابط Cloudflare Tunnel الآمن...`);
-  tunnelProc = spawn(p.cloudflared, ["tunnel", "--url", "http://127.0.0.1:47891"], { windowsHide: true });
+  const useNamed = Boolean(mcpCfg.cfTunnelToken && /^https?:\/\//i.test(mcpCfg.cfCustomUrl));
+  if (useNamed) {
+    sendLog(`[INFO] تشغيل Cloudflare Named Tunnel الدائم (${mcpCfg.cfCustomUrl})...`);
+    tunnelProc = spawn(p.cloudflared, ["tunnel", "--no-autoupdate", "run", "--token", mcpCfg.cfTunnelToken], { windowsHide: true });
+    currentTunnelUrl = `${mcpCfg.cfCustomUrl}/mcp?token=${currentTunnelToken}`;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send("tunnel-url", currentTunnelUrl);
+    }
+  } else {
+    sendLog(`[INFO] جاري إنشاء رابط Cloudflare Tunnel الآمن (إغلاق النافذة يبقيه يعمل في الخلفية بجانب الساعة)...`);
+    tunnelProc = spawn(p.cloudflared, ["tunnel", "--url", "http://127.0.0.1:47891"], { windowsHide: true });
+  }
 
   const handleCfOutput = (chunk) => {
     const text = chunk.toString("utf8");
     sendLog(text.trim());
-    const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-    if (m && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("tunnel-url", `${m[0]}/mcp?token=${currentTunnelToken}`);
+    if (!useNamed) {
+      const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+      if (m && mainWindow && !mainWindow.isDestroyed()) {
+        currentTunnelUrl = `${m[0]}/mcp?token=${currentTunnelToken}`;
+        mainWindow.webContents.send("tunnel-url", currentTunnelUrl);
+      }
     }
   };
 
@@ -648,4 +763,17 @@ ipcMain.handle("tunnel-start", async () => {
 ipcMain.handle("tunnel-stop", async () => {
   stopTunnelProcesses();
   return { ok: true };
+});
+
+ipcMain.handle("get-tunnel-config", async () => {
+  return loadMcpConfig();
+});
+
+ipcMain.handle("save-tunnel-config", async (_evt, cfg) => {
+  try {
+    const saved = saveMcpConfig(cfg || {});
+    return { ok: true, config: saved };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 });

@@ -1504,9 +1504,9 @@
     if (_uScale !== 1) {
       var _pos = String((params && params.position) || "right");
       var _ax = style.kind === "lower"
-        ? targetCanvas.width * (_pos === "left" ? 0.15 : _pos === "center" ? 0.5 : 0.85)
+        ? targetCanvas.width * (_pos === "left" ? 0.06 : _pos === "center" ? 0.5 : 0.94)
         : targetCanvas.width * 0.5;
-      var _ay = style.kind === "lower" ? targetCanvas.height * 0.84 : targetCanvas.height * 0.5;
+      var _ay = style.kind === "lower" ? targetCanvas.height * 0.89 : targetCanvas.height * 0.5;
       ctx.save();
       ctx.translate(_ax, _ay);
       ctx.scale(_uScale, _uScale);

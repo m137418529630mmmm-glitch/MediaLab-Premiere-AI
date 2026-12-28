@@ -14,7 +14,7 @@
     <div class="ml-topbar">
       <div class="ml-brand">
         <img src="./assets/medialab-logo.png" alt="MediaLab Publishing" />
-        <span class="ml-brand-badge">PPRO AI v1.0.29</span>
+        <span class="ml-brand-badge">PPRO AI v1.0.30</span>
       </div>
       <div class="ml-topbar-actions">
         <button type="button" id="switchLang" class="btn">EN</button>
@@ -22,7 +22,7 @@
           <span class="status-dot"></span>
           <span id="bridgeStatusText">Bridge Ready</span>
         </span>
-        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.29)">🔄</button>
+        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.30)">🔄</button>
         <button id="btnRefreshPpro" class="btn btn-icon" title="Refresh Premiere Project Info">↻</button>
         <button id="btnOpenSettings" class="btn btn-icon" title="Settings">⚙</button>
       </div>
@@ -574,7 +574,7 @@
           <button id="btnProofreadAi" class="btn btn-primary btn-full" data-i18n="srt_proof_ai">تدقيق لغوي بالذكاء الاصطناعي</button>
         </div>
         <button id="btnUndoProof" class="btn btn-soft" disabled>تراجع عن التدقيق الأخير</button>
-        <div class="form-grid-2 jump"><button id="reviewFromProof" class="btn">مراجعة التصنيف</button><button id="batchFromProof" class="btn btn-primary">استخراج وإدراج</button></div>
+        <div class="form-row jump"><button id="reviewFromProof" class="btn btn-full">مراجعة التصنيف</button></div>
         <div id="proofreadProgressWrap" style="display:none;margin:4px 0 8px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;margin-bottom:3px;">
             <span id="proofreadProgressLabel" class="ml-muted" style="margin:0;">جاري التدقيق اللغوي...</span>
@@ -677,7 +677,6 @@
         <div id="hlList"></div>
         <div class="form-grid-2"><button id="btnAddManualHighlight" class="btn">إضافة يدويًا</button><button type="button" id="btnUploadHighlightsSrt" class="btn">رفع ملف مميز</button></div>
         <input type="file" id="inpUploadHighlights" accept=".txt,.srt,.json" hidden />
-        <button id="batchLocal" class="btn btn-primary btn-full">استخراج وإدراج تلقائي</button>
         <div id="hlProgressHeader" style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11px;margin:4px 0 2px;">
           <span id="hlProgressLabel" class="ml-muted" style="margin:0;">جاهز</span>
           <div style="display:flex;align-items:center;gap:6px;">
@@ -923,13 +922,45 @@
             </label>
             <button type="button" id="btnPhotoPasteClip" class="btn btn-primary">📋 لصق صورة (Ctrl+V)</button>
           </div>
-
-          <div id="photoSlotsBar" class="photo-slots-bar">
-            <div class="photo-slot-empty">اضغط "📂 تحميل صور" أو "📋 لصق صورة" لإضافة الصور هنا</div>
+          <div class="form-grid-2" style="margin-bottom:6px;">
+            <button type="button" id="btnPhotoGrabPremiere" class="btn btn-soft" style="font-size:11px;">📸 سحب المحدد من بريمير</button>
+            <button type="button" id="btnPhotoCaptureFrame" class="btn btn-soft" style="font-size:11px;">🎞 التقاط لقطة من المؤشر</button>
           </div>
 
-          <div class="photo-preview-wrap">
-            <canvas id="photoPreviewCanvas" width="480" height="270"></canvas>
+          <div id="photoSlotsBar" class="photo-slots-bar">
+            <div class="photo-slot-empty">اضغط "📂 تحميل صور" أو "📸 سحب المحدد من بريمير" أو "📋 لصق صورة"</div>
+          </div>
+
+          <div class="photo-preview-wrap" style="position:relative;">
+            <canvas id="photoPreviewCanvas" width="480" height="270" style="cursor:grab;"></canvas>
+          </div>
+          <div id="photoAdjustBar" style="margin:6px 0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,0.02);font-size:11px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <span style="font-weight:700;color:var(--text-main);">🎯 تظبيط الصورة جوه الفريم (أو اسحب بالماوس فوق المعاينة)</span>
+              <button type="button" id="btnPhotoResetPan" class="btn btn-soft" style="padding:2px 6px;font-size:10px;">إعادة ضبط</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;align-items:center;">
+              <label style="display:flex;flex-direction:column;gap:2px;"><span>يمين / شمال</span><input type="range" id="rngPhotoPanX" min="0" max="100" value="50" /></label>
+              <label style="display:flex;flex-direction:column;gap:2px;"><span>فوق / تحت</span><input type="range" id="rngPhotoPanY" min="0" max="100" value="50" /></label>
+              <label style="display:flex;flex-direction:column;gap:2px;"><span>تكبير (Zoom)</span><input type="range" id="rngPhotoZoom" min="100" max="220" value="100" /></label>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+              <label style="display:flex;align-items:center;gap:5px;cursor:pointer;margin:0;">
+                <input type="checkbox" id="chkPhotoFit" style="width:auto;" />
+                <span>عرض الصورة كاملة بدون قص (Fit)</span>
+              </label>
+              <select id="selPhotoBg" style="width:auto;font-size:10px;padding:3px 6px;">
+                <option value="-1" selected>خلفية القالب الافتراضية</option>
+                <option value="0">خلفية: خطوط الارتفاع</option>
+                <option value="1">خلفية: دفتر الأرشيف</option>
+                <option value="2">خلفية: مسقط هندسي</option>
+                <option value="3">خلفية: شريط سالب</option>
+                <option value="4">خلفية: طيات ورقية</option>
+                <option value="5">خلفية: موجة الحبر</option>
+                <option value="6">خلفية: مسرح مخملي</option>
+                <option value="7">خلفية: طباعة شبكية</option>
+              </select>
+            </div>
           </div>
 
           <div class="form-row" style="margin-top:6px;">
@@ -957,14 +988,15 @@
           <div class="gfx-progress" style="margin:6px 0;"><div id="photoProgress"></div></div>
 
           <div class="form-grid-2">
-            <button type="button" id="btnRenderPhotoTpl" class="btn btn-primary">🎬 إدراج القالب على التايم لاين</button>
+            <button type="button" id="btnRenderPhotoTpl" class="btn btn-primary">🎬 إدراج قالب الصور على التايم لاين</button>
+            <button type="button" id="btnRenderVideoTpl" class="btn btn-soft" title="تطبيق الفريم والخلفية المتحركة على كليب الفيديو المحدد على التايملاين">🎥 تطبيق القالب على كليب الفيديو المحدد</button>
             <button type="button" id="btnClearPhotoSlots" class="btn">🗑 مسح الصور</button>
           </div>
         </div>
 
         <div class="ml-card">
           <div class="ml-card-header">
-            <span class="ml-card-title">اختر تصميم القالب (9 تصاميم)</span>
+            <span class="ml-card-title">اختر تصميم القالب (13 تصميم)</span>
             <span id="photoTplSelectedBadge" class="ml-brand-badge">#1 إطار سينمائي</span>
           </div>
           <div id="photoTplGrid" class="photo-tpl-grid"></div>
@@ -1268,6 +1300,22 @@
             <button id="btnTestEncoder" type="button" class="btn btn-soft">فحص FFmpeg</button>
             <div id="encoderResult" aria-live="polite" class="ml-muted" style="overflow-wrap:anywhere;"></div>
           </div>
+          <div class="form-row">
+            <label class="ml-label">كودك القوالب الشفافة (Alpha Codec)</label>
+            <select id="selAlphaCodec">
+              <option value="prores4444" selected>ProRes 4444 (الافتراضي — الأفضل للتصدير في بريمير)</option>
+              <option value="qpng">QuickTime PNG (أقل مساحة على الهارد)</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="ml-label">مدة التمديد الإضافية للعناوين (للسحب والشد في بريمير)</label>
+            <select id="selTitleHoldPad">
+              <option value="0">0 ثانية (المدة الفعلية فقط — أخف حجم)</option>
+              <option value="5">+5 ثواني زيادة للعناوين</option>
+              <option value="8" selected>+8 ثواني زيادة للعناوين (الافتراضي)</option>
+              <option value="10">+10 ثواني زيادة للعناوين</option>
+            </select>
+          </div>
         </div>
 
         <button id="btnSaveSettings" class="btn btn-primary btn-full" data-i18n="save_settings">Save Settings</button>
@@ -1276,7 +1324,7 @@
   </div>
 
   <div id="toast" class="ml-toast"></div>
-  <script src="./api-config.js?v=1.0.29"></script>
+  <script src="./api-config.js?v=1.0.30"></script>
   <script src="./timing.js"></script>
   <script src="./graphics-engine.js"></script>
   <script src="./transitions-engine.js"></script>
@@ -1284,6 +1332,6 @@
   <script src="./editorial.js"></script>
   <script src="./language.js"></script>
   <script src="./workspace.js"></script>
-  <script src="./app.js?v=1.0.29"></script>
+  <script src="./app.js?v=1.0.30"></script>
 </body>
 </html>
