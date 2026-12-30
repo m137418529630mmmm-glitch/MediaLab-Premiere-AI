@@ -423,8 +423,18 @@ function layout(items,config){
    const track=Number(route.track),start=ms(Number(h.start)+Number(config.offset||0));
    if(!Number.isInteger(track)||track<0||!Number.isFinite(start)||start<0)throw Error("Invalid time or track");
    const prev=byTrack.get(track);
-   if(prev&&start-prev.start<1/config.fps-.00001)throw Error("V"+(track+1)+" • "+start+"s • "+(config.conflict||"Timing conflict"));
-   if(prev)prev.end=Math.min(prev.end,start);
+   if(prev&&start-prev.start<0.25){
+     // Auto-resolve same-timestamp collisions on the same track instead of aborting insertion:
+     // Titles always take priority over captions; duplicate captions at the same moment are merged cleanly.
+     if(kind==="title" && prev.kind!=="title"){
+       const rmIdx=out.lastIndexOf(prev);
+       if(rmIdx>=0) out.splice(rmIdx,1);
+     } else {
+       continue;
+     }
+   } else if(prev){
+     prev.end=Math.min(prev.end,start);
+   }
    const placed={...h,kind,style:next[kind](),start,end:ms(start+(h.lockedDuration||route.duration)),track,position:route.position};
    byTrack.set(track,placed);out.push(placed);
  }

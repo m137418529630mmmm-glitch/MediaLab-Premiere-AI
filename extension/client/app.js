@@ -2272,7 +2272,7 @@
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
     const ac = (getSettings().alphaCodec || "qpng");
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.32-exact-"+ac,...parts])).digest("hex").slice(0,24);
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.33-exact-"+ac,...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2630,7 +2630,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.32";
+        const CUR_VER = "1.0.33";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -6008,77 +6008,139 @@ ${clipsXml}
         vid = items.find((it) => it && it.mediaPath && fs.existsSync(it.mediaPath) && /\.(mp4|mov|mkv|avi|webm|mxf|mts|m4v|wmv|png|jpe?g|webp|bmp)$/i.test(it.mediaPath));
       }
       if (!vid) return toast("حدد كليب فيديو أو صورة على التايملاين (أو أرسل فيديو من تبويب ميديا) أولاً.", true);
+
       const isStill = /\.(png|jpe?g|webp|bmp)$/i.test(vid.mediaPath);
       const dur = Math.max(0.5, Math.min(45, Number(vid.durationSec) || Number(document.getElementById("numPhotoDur")?.value) || 5));
       const inSec = isStill ? 0 : Math.max(0, Number(vid.inPointSec) || 0);
       const fps = Math.max(12, Number(vid.fps) || 30);
-      const bgIdx = getSelectedPhotoBgIdx() >= 0 ? getSelectedPhotoBgIdx() : 0;
+      // Use the EXACT template selected by the user (#1-#13)! If a multi-photo-only template (minP > 1) is selected, keep it by filling slot 0 or fallback cleanly.
+      const tpl = PHOTO_TEMPLATES.find((x) => x.id === selectedTplId) || getMatchingTemplates()[0] || PHOTO_TEMPLATES[0];
+      const bgIdx = getSelectedPhotoBgIdx();
       const cap = (document.getElementById("inpPhotoCaption")?.value || "").trim();
-      const targetTrack = Math.max(1, Number(document.getElementById("selPhotoTrack")?.value) || (Number(vid.trackIndex) + 1));
+      const targetTrack = Math.max(0, Number(document.getElementById("selPhotoTrack")?.value) || Number(vid.trackIndex) || 0);
       const bar = document.getElementById("photoProgress");
       const bin = requireFfmpeg();
       const W = 1920, H = 1080;
       const seqW = Number(vid.seqW) || 1920;
       const seqH = Number(vid.seqH) || 1080;
-      // Fast 3-second animated background loop (5x faster render!)
-      const bgLoopDur = Math.min(dur, 3.0);
-      const bgFrames = Math.max(12, Math.round(bgLoopDur * fps));
-      toast(`🎬 جاري تركيب ${isStill ? "الصورة" : "الفيديو"} (${dur.toFixed(1)}ث) داخل الفريم والخلفية المتحركة...`);
+      const sc = Math.max(1.0, (Number(vid.motionScale) || 100) / 100);
+      const px = Number.isFinite(Number(vid.motionPosX)) ? Number(vid.motionPosX) : 0.5;
+      const py = Number.isFinite(Number(vid.motionPosY)) ? Number(vid.motionPosY) : 0.5;
+      const hasMotionCrop = (sc > 1.01 || Math.abs(px - 0.5) > 0.005 || Math.abs(py - 0.5) > 0.005);
 
-      const bgTmp = path.join(os.tmpdir(), `ml_vid_bg_${Date.now()}.mp4`);
-      const outMp4 = path.join(getAssetsDir("PhotoTemplates"), `media_frame_${Date.now()}.mp4`);
+      toast(`🎬 جاري تطبيق القالب #${tpl.id} (${tpl.name}) على ${isStill ? "الصورة" : "الفيديو"} (${dur.toFixed(1)}ث)...`);
+      const outMp4 = path.join(getAssetsDir("PhotoTemplates"), `tpl_${tpl.id}_${Date.now()}.mp4`);
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
       const c2 = cv.getContext("2d", { willReadFrequently: true });
-      const bgObj = MLGraphics.backgrounds[bgIdx] || MLGraphics.backgrounds[0];
-      const boxW = 1440, boxH = 810, boxX = Math.round((W - boxW) / 2), boxY = cap ? 68 : Math.round((H - boxH) / 2);
+      const tplOverlayTmp = path.join(os.tmpdir(), `ml_tpl_ov_${Date.now()}.mov`);
+
       try {
-        await encodeFrames(bin, bgTmp, cv, fps, bgFrames, false, (f) => {
-          const t = f / Math.max(1, bgFrames - 1);
-          c2.clearRect(0, 0, W, H);
-          bgObj.draw(c2, W, H, t);
-          c2.save();
-          c2.shadowColor = "rgba(0,0,0,0.72)"; c2.shadowBlur = 46; c2.shadowOffsetY = 16;
-          c2.fillStyle = "#ffffff";
-          c2.fillRect(boxX - 14, boxY - 14, boxW + 28, boxH + 28);
-          c2.restore();
-          if (cap) {
-            c2.fillStyle = "rgba(10,17,24,0.86)";
-            c2.fillRect(300, 916, 1320, 96);
-            c2.fillStyle = "#ffbb62";
-            c2.fillRect(300, 916, 1320, 6);
-            c2.fillStyle = "#fff8e9";
-            c2.font = '700 54px "Cairo",sans-serif';
-            c2.textAlign = "center"; c2.textBaseline = "middle";
-            c2.fillText(cap, W / 2, 968, 1240);
-          }
-        }, (p) => { if (bar) bar.style.width = Math.round(p * 45) + "%"; });
-
-        // Preserve Premiere Motion Scale & Position (so logos/text cropped out in Premiere stay hidden!)
-        const sc = Math.max(1.0, (Number(vid.motionScale) || 100) / 100);
-        const px = Number.isFinite(Number(vid.motionPosX)) ? Number(vid.motionPosX) : 0.5;
-        const py = Number.isFinite(Number(vid.motionPosY)) ? Number(vid.motionPosY) : 0.5;
-        let motionFilter = "";
-        if (sc > 1.01 || Math.abs(px - 0.5) > 0.005 || Math.abs(py - 0.5) > 0.005) {
-          const sw = Math.max(seqW, Math.round(seqW * sc / 2) * 2);
-          const sh = Math.max(seqH, Math.round(seqH * sc / 2) * 2);
-          const cx = Math.max(0, Math.min(sw - seqW, Math.round(sw / 2 - seqW * px)));
-          const cy = Math.max(0, Math.min(sh - seqH, Math.round(sh / 2 - seqH * py)));
-          motionFilter = `,scale=${seqW}:${seqH}:force_original_aspect_ratio=increase,crop=${seqW}:${seqH},scale=${sw}:${sh},crop=${seqW}:${seqH}:${cx}:${cy}`;
-        }
-
-        const ffArgs = ["-y", "-v", "error", "-stream_loop", "-1", "-t", dur.toFixed(3), "-i", bgTmp];
         if (isStill) {
-          ffArgs.push("-loop", "1", "-t", dur.toFixed(3), "-i", vid.mediaPath);
+          // Load selected still image natively & apply Premiere Motion crop if zoomed/repositioned
+          const rawImg = await new Promise((ok, fail) => {
+            const im = new Image();
+            im.onload = () => ok(im);
+            im.onerror = () => fail(new Error("تعذر قراءة الصورة المحددة من القرص."));
+            im.src = "file:///" + String(vid.mediaPath).replace(/\\/g, "/").replace(/^\/+/, "");
+          });
+          let finalImg = rawImg, fw = rawImg.naturalWidth || rawImg.width, fh = rawImg.naturalHeight || rawImg.height;
+          if (hasMotionCrop && fw > 0 && fh > 0) {
+            const tmpC = document.createElement("canvas"); tmpC.width = seqW; tmpC.height = seqH;
+            const tc = tmpC.getContext("2d");
+            const baseScale = Math.max(seqW / fw, seqH / fh) * sc;
+            const dw = fw * baseScale, dh = fh * baseScale;
+            const dx = seqW * px - dw / 2, dy = seqH * py - dh / 2;
+            tc.fillStyle = "#000"; tc.fillRect(0, 0, seqW, seqH);
+            tc.drawImage(rawImg, dx, dy, dw, dh);
+            finalImg = tmpC; fw = seqW; fh = seqH;
+          }
+          const photoItem = { img: finalImg, w: fw, h: fh, panX: 0.5, panY: 0.5, zoom: 1, fit: !!document.getElementById("chkPhotoFit")?.checked };
+          const totalFrames = Math.max(12, Math.round(dur * fps));
+          const slotCount = Math.max(1, tpl.minP || 1);
+          const photoArr = Array.from({ length: slotCount }, () => photoItem);
+          await encodeFrames(bin, outMp4, cv, fps, totalFrames, false, (f) => {
+            const t = f / Math.max(1, totalFrames - 1);
+            c2.clearRect(0, 0, W, H); c2.save();
+            tpl.draw(c2, W, H, photoArr, t, cap, slotCount, bgIdx);
+            c2.restore();
+          }, (p) => { if (bar) bar.style.width = Math.round(p * 95) + "%"; });
         } else {
-          ffArgs.push("-ss", inSec.toFixed(3), "-t", dur.toFixed(3), "-i", vid.mediaPath);
-        }
-        const fc = `[1:v]setpts=PTS-STARTPTS,fps=${fps}${motionFilter},scale=${boxW}:${boxH}:force_original_aspect_ratio=increase,crop=${boxW}:${boxH}[fg];[0:v]trim=0:${dur.toFixed(3)},setpts=PTS-STARTPTS[bg];[bg][fg]overlay=${boxX}:${boxY}:shortest=1[v]`;
-        ffArgs.push("-filter_complex", fc, "-map", "[v]", "-t", dur.toFixed(3), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "20", "-movflags", "+faststart", "-an", outMp4);
+          // Selected VIDEO clip: render a fast 3-second RGBA template overlay with a transparent cutout window for ANY of the 13 templates!
+          const ovLoopDur = Math.min(dur, 3.0);
+          const ovFrames = Math.max(12, Math.round(ovLoopDur * fps));
+          const holeObj = { _videoHole: true, w: 16, h: 9, _rect: null };
+          // Probe template cutout bounding box at mid-animation (t=0.5)
+          c2.clearRect(0, 0, W, H); c2.save();
+          tpl.draw(c2, W, H, [holeObj], 0.5, cap, 1, bgIdx);
+          c2.restore();
+          const r = holeObj._rect || { x: 240, y: 135, w: 1440, h: 810 };
+          // Add small 6px bleed around video rect so rotated/rounded frames (#2, #12) never show an edge gap
+          const vx = Math.max(0, r.x - 6);
+          const vy = Math.max(0, r.y - 6);
+          const vw = Math.min(W - vx, Math.max(32, Math.round((r.w + 12) / 2) * 2));
+          const vh = Math.min(H - vy, Math.max(32, Math.round((r.h + 12) / 2) * 2));
 
-        await new Promise((ok, fail) => {
-          const p = cp.execFile(bin, ffArgs, { windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (err) => err ? fail(new Error("FFmpeg composite error: " + err.message)) : ok());
-          ML_CANCEL.trackProc(p);
-        });
+          // Encode 3-second RGBA template overlay (QuickTime PNG, lossless transparent window)
+          await new Promise((ok, fail) => {
+            const ffOv = ML_CANCEL.trackProc(cp.spawn(bin, [
+              "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${W}x${H}`,
+              "-r", String(fps), "-i", "pipe:0",
+              "-c:v", "png", "-pix_fmt", "rgba", "-compression_level", "1", "-an", tplOverlayTmp
+            ], { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] }));
+            let ovLog = "";
+            ffOv.stderr.on("data", (d) => { ovLog = (ovLog + d).slice(-800); });
+            ffOv.on("error", (e) => fail(new Error("FFmpeg overlay error: " + e.message)));
+            ffOv.on("close", (code) => code === 0 ? ok() : fail(new Error("FFmpeg overlay failed (" + code + "): " + ovLog)));
+            (async () => {
+              try {
+                for (let f = 0; f < ovFrames; f++) {
+                  ML_CANCEL.check();
+                  const t = f / Math.max(1, ovFrames - 1);
+                  c2.clearRect(0, 0, W, H); c2.save();
+                  tpl.draw(c2, W, H, [holeObj], t, cap, 1, bgIdx);
+                  c2.restore();
+                  const buf = Buffer.from(c2.getImageData(0, 0, W, H).data.buffer);
+                  if (!ffOv.stdin.write(buf)) await new Promise((r2) => ffOv.stdin.once("drain", r2));
+                  if (bar && f % 4 === 0) bar.style.width = Math.round((f / ovFrames) * 50) + "%";
+                }
+                ffOv.stdin.end();
+              } catch (err) {
+                try { ffOv.kill("SIGKILL"); } catch (_) {}
+                fail(err);
+              }
+            })();
+          });
+
+          // Preserve Premiere Motion Scale & Position crop before fitting into the template window
+          let motionFilter = "";
+          if (hasMotionCrop) {
+            const sw = Math.max(seqW, Math.round(seqW * sc / 2) * 2);
+            const sh = Math.max(seqH, Math.round(seqH * sc / 2) * 2);
+            const cx = Math.max(0, Math.min(sw - seqW, Math.round(sw / 2 - seqW * px)));
+            const cy = Math.max(0, Math.min(sh - seqH, Math.round(sh / 2 - seqH * py)));
+            motionFilter = `,scale=${seqW}:${seqH}:force_original_aspect_ratio=increase,crop=${seqW}:${seqH},scale=${sw}:${sh},crop=${seqW}:${seqH}:${cx}:${cy}`;
+          }
+
+          // Composite video UNDER the looped RGBA template overlay (so frame, borders, tape, shadows & caption sit cleanly on top!)
+          const ffArgs = [
+            "-y", "-v", "error",
+            "-stream_loop", "-1", "-t", dur.toFixed(3), "-i", tplOverlayTmp,
+            "-ss", inSec.toFixed(3), "-t", dur.toFixed(3), "-i", vid.mediaPath,
+            "-filter_complex",
+            `color=c=black:s=${W}x${H}:r=${fps}:d=${dur.toFixed(3)}[base];` +
+            `[1:v]setpts=PTS-STARTPTS,fps=${fps}${motionFilter},scale=${vw}:${vh}:force_original_aspect_ratio=increase,crop=${vw}:${vh}[fg];` +
+            `[base][fg]overlay=${vx}:${vy}:shortest=1[vid];` +
+            `[0:v]trim=0:${dur.toFixed(3)},setpts=PTS-STARTPTS[ov];` +
+            `[vid][ov]overlay=0:0:shortest=1[v]`,
+            "-map", "[v]", "-t", dur.toFixed(3),
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "20", "-movflags", "+faststart", "-an", outMp4
+          ];
+          await new Promise((ok, fail) => {
+            const p = cp.execFile(bin, ffArgs, { windowsHide: true, maxBuffer: 10 * 1024 * 1024 }, (err, _so, se) => err ? fail(new Error("FFmpeg composite error: " + (se || err.message))) : ok());
+            ML_CANCEL.trackProc(p);
+          });
+        }
+
         if (bar) bar.style.width = "100%";
         const insertSec = Number(vid.startSec);
         const srcTrack = Math.max(0, Number(vid.trackIndex) || 0);
@@ -6086,10 +6148,10 @@ ${clipsXml}
           ? await evalPpro(`MediaLabPPRO.replaceClipInPlace(${JSON.stringify(outMp4)}, ${srcTrack}, ${insertSec}, ${dur})`)
           : await evalPpro(`MediaLabPPRO.importAndInsertMedia(${JSON.stringify(outMp4)}, ${targetTrack}, true, false, ${dur})`);
         setTimeout(() => { if (bar) bar.style.width = "0%"; }, 1000);
-        if (res && res.ok) toast(`✅ تم تطبيق القالب على ${isStill ? "الصورة" : "الفيديو"} مع الحفاظ على الأبعاد بنجاح!`);
+        if (res && res.ok) toast(`✅ تم استبدال ${isStill ? "الصورة" : "الكليب"} بالقالب #${tpl.id} (${tpl.name}) في مكانه بنجاح!`);
         else toast((res && res.error) || "فشل إدراج القالب على التايملاين", true);
       } finally {
-        try { if (fs.existsSync(bgTmp)) fs.unlinkSync(bgTmp); } catch (_) {}
+        try { if (fs.existsSync(tplOverlayTmp)) fs.unlinkSync(tplOverlayTmp); } catch (_) {}
       }
     }
 
