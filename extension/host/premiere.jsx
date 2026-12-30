@@ -867,15 +867,27 @@ if (isAudioOnly) {
 
   function duplicateSequence(newName) {
     try {
-      var seq = app.project.activeSequence;
+      var project = app.project;
+      var seq = project && project.activeSequence;
       if (!seq) return fail("No active sequence.");
-      seq.clone();
-      var cloned = app.project.sequences[app.project.sequences.numSequences - 1];
-      if (cloned && newName) {
-        cloned.name = newName;
-        app.project.activeSequence = cloned;
+      var existing = {};
+      var i;
+      for (i = 0; i < project.sequences.numSequences; i++) {
+        existing[project.sequences[i].sequenceID] = true;
       }
-      return ok({ sequenceName: cloned ? cloned.name : seq.name });
+      if (!seq.clone()) return fail("Premiere could not duplicate the sequence.");
+      var cloned = null;
+      for (i = 0; i < project.sequences.numSequences; i++) {
+        var candidate = project.sequences[i];
+        if (!existing[candidate.sequenceID]) {
+          if (cloned) return fail("Premiere returned more than one new sequence.");
+          cloned = candidate;
+        }
+      }
+      if (!cloned) return fail("Duplicated sequence could not be identified.");
+      if (newName) cloned.name = newName;
+      if (!project.openSequence(cloned.sequenceID)) return fail("Sequence duplicated but could not be opened.");
+      return ok({ sequenceName: cloned.name, sequence: String(cloned.sequenceID) });
     } catch (e) {
       return fail("duplicateSequence error: " + e.toString());
     }
@@ -951,14 +963,23 @@ if (isAudioOnly) {
             }
           }
           if (lumComp) {
+            var values = { Exposure: exposure, Contrast: contrast, Saturation: saturation, Temperature: temperature };
+            var updated = {};
+            var didApply = false;
             for (var p = 0; p < lumComp.properties.numItems; p++) {
               var prop = lumComp.properties[p];
-              if (prop.displayName === "Exposure" && typeof exposure === "number") prop.setValue(exposure, true);
-              if (prop.displayName === "Contrast" && typeof contrast === "number") prop.setValue(contrast, true);
-              if (prop.displayName === "Saturation" && typeof saturation === "number") prop.setValue(saturation, true);
-              if (prop.displayName === "Temperature" && typeof temperature === "number") prop.setValue(temperature, true);
+              var pname = prop.displayName;
+              if (updated[pname] || typeof values[pname] !== "number") continue;
+              try {
+                if (typeof prop.getValue() !== "number") continue;
+                prop.setValue(values[pname], 1);
+                var actual = prop.getValue();
+                if (typeof actual !== "number" || Math.abs(actual - values[pname]) > 0.001) continue;
+                updated[pname] = true;
+                didApply = true;
+              } catch (propertyError) {}
             }
-            appliedCount++;
+            if (didApply) appliedCount++;
           }
         }
       }

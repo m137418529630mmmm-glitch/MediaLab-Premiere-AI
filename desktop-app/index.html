@@ -13,7 +13,7 @@
         <img src="./mp-icon.png" alt="MP" class="brand-logo" />
         <div>
           <div class="brand-title">MediaLab AI Studio</div>
-          <div class="brand-sub" id="sidebarVersion">Version v1.0.33</div>
+          <div class="brand-sub" id="sidebarVersion">Version v1.0.35</div>
         </div>
       </div>
 
@@ -75,7 +75,25 @@
         </header>
 
         <div class="card">
-          <h2 data-i18n="tunnel_card_title">Cloud Tunnel (Cloudflare Tunnel)</h2>
+          <h2 data-i18n="tunnel_card_title">Cloud Tunnel (ngrok / Cloudflare)</h2>
+          <div style="margin:6px 0 10px;">
+            <label for="selTunnelProvider" style="display:block;font-size:12px;color:#cbd5e1;margin-bottom:5px;">نوع النفق السحابي (Tunnel Provider):</label>
+            <select id="selTunnelProvider" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.14);background:#0f172a;color:#f8fafc;font-size:13px;">
+              <option value="ngrok">🚀 ngrok (الأسرع — دومين ثابت مجاني بدون انتظار DNS)</option>
+              <option value="cloudflare">☁️ Cloudflare Tunnel (بدون حساب — رابط مؤقت أو دائم)</option>
+            </select>
+          </div>
+
+          <div id="ngrokSettingsBox" style="display:none;margin:0 0 10px;padding:10px;border:1px solid rgba(56,189,248,0.28);border-radius:8px;background:rgba(14,165,233,0.06);">
+            <div style="font-size:12px;color:#7dd3fc;font-weight:600;margin-bottom:4px;">🚀 إعدادات ngrok (مرة واحدة فقط — مجاني بدون فيزا)</div>
+            <p style="font-size:11px;color:#94a3b8;margin:0 0 8px;">سجّل مجاناً على <b>dashboard.ngrok.com</b> وانسخ الـ <b>Authtoken</b> + <b>الدومين الثابت المجاني</b> (مثلاً <code>your-name.ngrok-free.app</code>) علشان الرابط يشتغل في ثانية واحدة ويفضل ثابت للأبد:</p>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <input type="password" id="txtNgrokAuthToken" placeholder="ngrok Authtoken (مطلوب)" style="padding:7px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.14);background:#0f172a;color:#f1f5f9;font-size:12px;" />
+              <input type="text" id="txtNgrokDomain" placeholder="Free Static Domain (مثلاً: xxx.ngrok-free.app — اختياري وموصى به)" style="padding:7px 10px;border-radius:6px;border:1px solid rgba(255,255,255,0.14);background:#0f172a;color:#f1f5f9;font-size:12px;" />
+              <button id="btnSaveNgrok" class="btn btn-soft" type="button" style="align-self:flex-start;">💾 حفظ إعدادات ngrok</button>
+            </div>
+          </div>
+
           <div class="btn-row">
             <button id="btnStartTunnel" class="btn btn-primary" data-i18n="btn_start_tunnel">▶️ Start Tunnel</button>
             <button id="btnStopTunnel" class="btn btn-danger" disabled data-i18n="btn_stop_tunnel">⏹ Stop Tunnel</button>
@@ -89,7 +107,7 @@
             </div>
           </div>
 
-          <details style="margin:10px 0;padding:8px 10px;border:1px solid rgba(255,255,255,0.08);border-radius:8px;background:rgba(255,255,255,0.02);">
+          <details id="cfPermanentDetails" style="margin:10px 0;padding:8px 10px;border:1px solid rgba(255,255,255,0.08);border-radius:8px;background:rgba(255,255,255,0.02);">
             <summary style="cursor:pointer;font-size:12px;color:#93c5fd;font-weight:600;">🔒 Permanent Fixed URL (Optional Cloudflare Named Tunnel — رابط ثابت للأبد)</summary>
             <p style="font-size:11px;color:#94a3b8;margin:6px 0 8px;">By default, closing this window keeps your tunnel running in the System Tray so the link stays active. For a 100% permanent URL that survives PC restarts, paste your free Cloudflare Named Tunnel domain &amp; token below (point it to http://127.0.0.1:47891):</p>
             <div style="display:flex;flex-direction:column;gap:6px;">
@@ -122,7 +140,7 @@
         </header>
 
         <div class="card">
-          <h2><span data-i18n="current_version_lbl">Current Version:</span> <span id="updCurrentVersion" style="color:#60a5fa;">v1.0.33</span></h2>
+          <h2><span data-i18n="current_version_lbl">Current Version:</span> <span id="updCurrentVersion" style="color:#60a5fa;">v1.0.35</span></h2>
           <p id="updStatusMsg" class="muted" data-i18n="upd_ready">Ready to check for updates.</p>
 
           <div id="updProgressWrap" class="progress-wrap hidden">

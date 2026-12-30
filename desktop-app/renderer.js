@@ -336,19 +336,55 @@
     showToast(t("copied_url"));
   });
 
-  // Load & save optional permanent Cloudflare Named Tunnel config
+  // Load & save Tunnel Provider (ngrok / Cloudflare) + permanent config
+  const selProvider = document.getElementById("selTunnelProvider");
+  const ngrokBox = document.getElementById("ngrokSettingsBox");
+  const cfDetails = document.getElementById("cfPermanentDetails");
+  const inpNgTok = document.getElementById("txtNgrokAuthToken");
+  const inpNgDom = document.getElementById("txtNgrokDomain");
+  const btnSaveNg = document.getElementById("btnSaveNgrok");
   const inpCfUrl = document.getElementById("txtCfCustomUrl");
   const inpCfTok = document.getElementById("txtCfTunnelToken");
   const btnSaveCf = document.getElementById("btnSaveCfTunnel");
-  if (api.getTunnelConfig && inpCfUrl && inpCfTok) {
+
+  const syncProviderUI = () => {
+    const isNg = selProvider && selProvider.value === "ngrok";
+    if (ngrokBox) ngrokBox.style.display = isNg ? "block" : "none";
+    if (cfDetails) cfDetails.style.display = isNg ? "none" : "block";
+  };
+
+  if (api.getTunnelConfig) {
     api.getTunnelConfig().then((cfg) => {
-      if (cfg && cfg.cfCustomUrl) inpCfUrl.value = cfg.cfCustomUrl;
-      if (cfg && cfg.cfTunnelToken) inpCfTok.value = cfg.cfTunnelToken;
+      if (!cfg) return;
+      if (selProvider) selProvider.value = cfg.provider === "ngrok" ? "ngrok" : "cloudflare";
+      if (inpNgTok && cfg.ngrokAuthToken) inpNgTok.value = cfg.ngrokAuthToken;
+      if (inpNgDom && cfg.ngrokDomain) inpNgDom.value = cfg.ngrokDomain;
+      if (inpCfUrl && cfg.cfCustomUrl) inpCfUrl.value = cfg.cfCustomUrl;
+      if (inpCfTok && cfg.cfTunnelToken) inpCfTok.value = cfg.cfTunnelToken;
+      syncProviderUI();
     }).catch(() => {});
+  }
+  if (selProvider && api.saveTunnelConfig) {
+    selProvider.addEventListener("change", async () => {
+      syncProviderUI();
+      await api.saveTunnelConfig({ provider: selProvider.value });
+    });
+  }
+  if (btnSaveNg && api.saveTunnelConfig) {
+    btnSaveNg.addEventListener("click", async () => {
+      const res = await api.saveTunnelConfig({
+        provider: "ngrok",
+        ngrokAuthToken: inpNgTok ? inpNgTok.value.trim() : "",
+        ngrokDomain: inpNgDom ? inpNgDom.value.trim() : "",
+      });
+      if (res && res.ok && res.config && inpNgDom) inpNgDom.value = res.config.ngrokDomain || "";
+      showToast(res && res.ok ? "✅ تم حفظ إعدادات ngrok بنجاح!" : ("❌ " + (res?.error || "Error")));
+    });
   }
   if (btnSaveCf && api.saveTunnelConfig) {
     btnSaveCf.addEventListener("click", async () => {
       const res = await api.saveTunnelConfig({
+        provider: "cloudflare",
         cfCustomUrl: inpCfUrl ? inpCfUrl.value.trim() : "",
         cfTunnelToken: inpCfTok ? inpCfTok.value.trim() : "",
       });

@@ -30,6 +30,7 @@ async function callPremiere(action, params = {}, timeoutMs = 120000) {
   try {
     const resp = await fetch(BRIDGE_URL, {
       method: "POST",
+      signal: AbortSignal.timeout(timeoutMs),
       headers: { "Content-Type": "application/json", "x-medialab-token": readBridgeToken() },
       body: JSON.stringify({ action, params })
     });
@@ -292,24 +293,23 @@ function resolveFfmpegBin() {
   return process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
 }
 
-function resolveNpxBin() {
+function resolveNpmCommand() {
   const rt = resolveRuntimePaths();
-  if (rt.node && fs.existsSync(rt.node)) {
-    const dir = path.dirname(rt.node);
-    const cand = path.join(dir, process.platform === "win32" ? "npx.cmd" : "npx");
-    if (fs.existsSync(cand)) return cand;
+  if (process.platform === "win32") {
+    const dirs = [rt.node && path.dirname(rt.node), path.dirname(process.execPath),
+      ...(process.env.PATH || "").split(path.delimiter)];
+    for (const dir of dirs) {
+      if (!dir || !path.isAbsolute(dir)) continue;
+      const cli = path.join(dir, "node_modules", "npm", "bin", "npm-cli.js");
+      if (fs.existsSync(cli)) return { bin: process.execPath, args: [cli] };
+    }
+    throw new Error("npm-cli.js not found. Install the Node.js runtime with npm.");
   }
-  return process.platform === "win32" ? "npx.cmd" : "npx";
-}
-
-function resolveNpmBin() {
-  const rt = resolveRuntimePaths();
   if (rt.node && fs.existsSync(rt.node)) {
-    const dir = path.dirname(rt.node);
-    const cand = path.join(dir, process.platform === "win32" ? "npm.cmd" : "npm");
-    if (fs.existsSync(cand)) return cand;
+    const npm = path.join(path.dirname(rt.node), "npm");
+    if (fs.existsSync(npm)) return { bin: npm, args: [] };
   }
-  return process.platform === "win32" ? "npm.cmd" : "npm";
+  return { bin: "npm", args: [] };
 }
 
 function formatMmSs(sec) {
@@ -378,7 +378,7 @@ async function probeVideoDurationSec(ffmpegBin, filePath) {
 function createMediaLabMcpServer() {
   const server = new McpServer({
     name: "medialab-premiere-ai",
-    version: "1.0.33"
+    version: "1.0.35"
   });
 
   server.tool(
@@ -1086,15 +1086,14 @@ function createMediaLabMcpServer() {
         }, null, 2), "utf8");
       }
 
-      const npmBin = resolveNpmBin();
-      const npxBin = resolveNpxBin();
-      if (!fs.existsSync(path.join(wsDir, "node_modules", "remotion"))) {
+      const cliPath = path.join(wsDir, "node_modules", "@remotion", "cli", "remotion-cli.js");
+      if (!fs.existsSync(cliPath) || !fs.existsSync(path.join(wsDir, "package-lock.json"))) {
         try {
-          await execFileAsync(npmBin, ["install", "--no-audit", "--no-fund"], {
+          const npm = resolveNpmCommand();
+          await execFileAsync(npm.bin, [...npm.args, "install", "--no-audit", "--no-fund"], {
             cwd: wsDir,
             timeout: 240000,
-            windowsHide: true,
-            shell: process.platform === "win32"
+            windowsHide: true
           });
         } catch (e) {
           return {
@@ -1141,7 +1140,7 @@ registerRoot(RemotionRoot);
       ] : [];
       const sysBrowser = browserCandidates.find((p) => p && fs.existsSync(p));
       const renderArgs = [
-        "remotion", "render", "src/index.ts", "GeneratedScene", outFile,
+        cliPath, "render", "src/index.ts", "GeneratedScene", outFile,
         ...(sysBrowser ? [`--browser-executable=${sysBrowser}`] : []),
         ...(transparent
           ? ["--codec=prores", "--prores-profile=4444", "--image-format=png", "--pixel-format=yuva444p10le"]
@@ -1149,11 +1148,10 @@ registerRoot(RemotionRoot);
       ];
 
       try {
-        await execFileAsync(npxBin, renderArgs, {
+        await execFileAsync(process.execPath, renderArgs, {
           cwd: wsDir,
           timeout: 300000,
-          windowsHide: true,
-          shell: process.platform === "win32"
+          windowsHide: true
         });
       } catch (e) {
         return {
@@ -1304,7 +1302,10 @@ registerRoot(RemotionRoot);
       if (!filePath || !fs.existsSync(filePath)) {
         return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: "Source video not found: " + filePath }) }] };
       }
-      const duration = Math.max(1, endSec - startSec);
+      const duration = endSec - startSec;
+      if (duration <= 0) {
+        return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: "endSec must be greater than startSec." }) }] };
+      }
       const safeTitle = String(clipTitle || "ShortClip").replace(/[^a-zA-Z0-9_-]/g, "_") || "ShortClip";
       const outDir = (await resolveMcpExchangeDirs()).outputDir;
       fs.mkdirSync(outDir, { recursive: true });
@@ -1314,7 +1315,7 @@ registerRoot(RemotionRoot);
       const vf =
         reframeMode === "blur_bg"
           ? "[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:10[bgb];[fg]scale=1080:-2:force_original_aspect_ratio=decrease[fgs];[bgb][fgs]overlay=(W-w)/2:(H-h)/2[v]"
-          : `[0:v]scale=-2:1920,crop=1080:1920:(iw-1080)*${focusX.toFixed(4)}:0[v]`;
+          : `[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:(iw-1080)*${focusX.toFixed(4)}:(ih-1920)/2,setsar=1[v]`;
 
       try {
         await execFileAsync(
@@ -1782,11 +1783,16 @@ if (isHttp) {
     if (req.method === "GET" && urlObj.pathname === "/health") {
       let bridgeOk = false;
       try {
-        const hr = await fetch(BRIDGE_URL.replace(/\/api\/execute$/, "/health"));
+        const hr = await fetch(BRIDGE_URL.replace(/\/api\/execute$/, "/health"), {
+          signal: AbortSignal.timeout(1000),
+        });
         bridgeOk = hr.ok;
       } catch (_) {}
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: true, service: "MediaLab Premiere MCP", version: "1.0.33", bridgeReachable: bridgeOk }));
+      res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({
+        ok: true, service: "MediaLab Premiere MCP", version: "1.0.35",
+        bridgeReachable: bridgeOk
+      }));
       return;
     }
 
@@ -1802,7 +1808,10 @@ if (isHttp) {
     if (urlObj.pathname === "/mcp" || urlObj.pathname === "/mcp/") {
       try {
         const server = createMediaLabMcpServer();
-        const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+        });
         res.on("close", () => {
           Promise.resolve(transport.close()).catch(() => {});
           Promise.resolve(server.close()).catch(() => {});
@@ -1824,7 +1833,7 @@ if (isHttp) {
   });
 
   httpServer.listen(httpPort, "127.0.0.1", () => {
-    console.log(`[MediaLab MCP] Online HTTP server listening on http://127.0.0.1:${httpPort}/mcp`);
+    console.log(`[MediaLab MCP] Online HTTP server listening on http://127.0.0.1:${httpServer.address().port}/mcp`);
   });
 } else {
   const server = createMediaLabMcpServer();

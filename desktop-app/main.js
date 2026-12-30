@@ -26,6 +26,7 @@ function loadMcpConfig() {
   try {
     if (fs.existsSync(cfgPath)) cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8").replace(/^﻿/, ""));
   } catch (_) {}
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) cfg = {};
   if (!cfg.token || typeof cfg.token !== "string" || !cfg.token.startsWith("ml_")) {
     cfg.token = "ml_" + crypto.randomBytes(16).toString("hex");
     try {
@@ -33,8 +34,12 @@ function loadMcpConfig() {
       fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8");
     } catch (_) {}
   }
+  const cleanDomain = (v) => String(v || "").trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "").trim();
   return {
     token: cfg.token,
+    provider: cfg.provider === "ngrok" ? "ngrok" : "cloudflare",
+    ngrokAuthToken: String(cfg.ngrokAuthToken || "").trim(),
+    ngrokDomain: cleanDomain(cfg.ngrokDomain),
     cfTunnelToken: String(cfg.cfTunnelToken || "").trim(),
     cfCustomUrl: String(cfg.cfCustomUrl || "").trim().replace(/\/+$/, ""),
   };
@@ -42,8 +47,12 @@ function loadMcpConfig() {
 
 function saveMcpConfig(partial) {
   const cur = loadMcpConfig();
+  const cleanDomain = (v) => String(v || "").trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "").trim();
   const next = {
     token: cur.token,
+    provider: partial.provider !== undefined ? (partial.provider === "ngrok" ? "ngrok" : "cloudflare") : cur.provider,
+    ngrokAuthToken: partial.ngrokAuthToken !== undefined ? String(partial.ngrokAuthToken || "").trim() : cur.ngrokAuthToken,
+    ngrokDomain: partial.ngrokDomain !== undefined ? cleanDomain(partial.ngrokDomain) : cur.ngrokDomain,
     cfTunnelToken: partial.cfTunnelToken !== undefined ? String(partial.cfTunnelToken || "").trim() : cur.cfTunnelToken,
     cfCustomUrl: partial.cfCustomUrl !== undefined ? String(partial.cfCustomUrl || "").trim().replace(/\/+$/, "") : cur.cfCustomUrl,
   };
@@ -677,6 +686,35 @@ ipcMain.handle("install-update-now", () => {
 
 // ================= MOBILE GEMINI MCP TUNNEL =================
 
+async function ensureNgrokBinary(sendLog) {
+  const sysNgrok = await findInSystemPath("ngrok.exe");
+  if (sysNgrok) return sysNgrok;
+  const ngrokDir = path.join(getPrivateRuntimeDir(), "ngrok");
+  const privNgrok = path.join(ngrokDir, "ngrok.exe");
+  if (fs.existsSync(privNgrok)) return privNgrok;
+  fs.mkdirSync(ngrokDir, { recursive: true });
+  const zipPath = path.join(os.tmpdir(), `medialab_ngrok_${Date.now()}.zip`);
+  sendLog("[INFO] جاري تحميل أداة ngrok تلقائياً (مرة واحدة فقط)...");
+  const dlUrl = "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip";
+  const resp = await fetch(dlUrl, { redirect: "follow", signal: AbortSignal.timeout(60000) });
+  if (!resp.ok) throw new Error(`تعذر تحميل ngrok (HTTP ${resp.status})`);
+  const buf = Buffer.from(await resp.arrayBuffer());
+  fs.writeFileSync(zipPath, buf);
+  try {
+    await new Promise((ok, fail) => {
+      execFile("powershell.exe", [
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+        `$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${ngrokDir.replace(/'/g, "''")}' -Force`
+      ], { windowsHide: true }, (err) => err ? fail(err) : ok());
+    });
+  } finally {
+    try { if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath); } catch (_) {}
+  }
+  if (!fs.existsSync(privNgrok)) throw new Error("لم يتم العثور على ngrok.exe بعد فك الضغط.");
+  sendLog("[INFO] ✅ تم تحميل وتجهيز ngrok بنجاح!");
+  return privNgrok;
+}
+
 ipcMain.handle("tunnel-start", async () => {
   stopTunnelProcesses();
   const p = await resolveSmartTools();
@@ -684,13 +722,18 @@ ipcMain.handle("tunnel-start", async () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("tunnel-log", msg);
   };
 
-  if (p.nodeSource === "missing" || p.cloudflaredSource === "missing") {
+  const mcpCfg = loadMcpConfig();
+  const isNgrok = mcpCfg.provider === "ngrok";
+  if (p.nodeSource === "missing" || (!isNgrok && p.cloudflaredSource === "missing")) {
     sendLog("[ERROR] يرجى تحميل الأدوات الناقصة (Node.js / Cloudflared) من تبويب التثبيت أولاً.");
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("tunnel-stopped");
     return { ok: false };
   }
-
-  const mcpCfg = loadMcpConfig();
+  if (isNgrok && !mcpCfg.ngrokAuthToken) {
+    sendLog("[ERROR] أدخل ngrok Authtoken من dashboard.ngrok.com ثم اضغط حفظ أولاً.");
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("tunnel-stopped");
+    return { ok: false };
+  }
   currentTunnelToken = mcpCfg.token;
   sendLog(`[INFO] تشغيل سيرفر MCP المحلي على المنفذ 47891 (توكن ثابت محفوظ)...`);
   mcpProc = spawn(p.node, [p.serverMjs, "--http", "--port", "47891"], {
@@ -722,34 +765,96 @@ ipcMain.handle("tunnel-start", async () => {
     return {ok:false};
   }
 
-  const useNamed = Boolean(mcpCfg.cfTunnelToken && /^https?:\/\//i.test(mcpCfg.cfCustomUrl));
-  if (useNamed) {
-    sendLog(`[INFO] تشغيل Cloudflare Named Tunnel الدائم (${mcpCfg.cfCustomUrl})...`);
-    tunnelProc = spawn(p.cloudflared, ["tunnel", "--no-autoupdate", "run", "--token", mcpCfg.cfTunnelToken], { windowsHide: true });
-    currentTunnelUrl = `${mcpCfg.cfCustomUrl}/mcp?token=${currentTunnelToken}`;
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send("tunnel-url", currentTunnelUrl);
+  if (isNgrok) {
+    let ngrokBin = "";
+    try {
+      ngrokBin = await ensureNgrokBinary(sendLog);
+    } catch (e) {
+      stopTunnelProcesses();
+      sendLog(`[ERROR] ngrok: ${e.message}`);
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("tunnel-stopped");
+      return { ok: false };
     }
-  } else {
-    sendLog(`[INFO] جاري إنشاء رابط Cloudflare Tunnel الآمن (إغلاق النافذة يبقيه يعمل في الخلفية بجانب الساعة)...`);
-    tunnelProc = spawn(p.cloudflared, ["tunnel", "--url", "http://127.0.0.1:47891"], { windowsHide: true });
-  }
-
-  const handleCfOutput = (chunk) => {
-    const text = chunk.toString("utf8");
-    sendLog(text.trim());
-    if (!useNamed) {
-      const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-      if (m && mainWindow && !mainWindow.isDestroyed()) {
-        currentTunnelUrl = `${m[0]}/mcp?token=${currentTunnelToken}`;
+    const ngArgs = ["http", "127.0.0.1:47891", "--authtoken", mcpCfg.ngrokAuthToken, "--log", "stdout", "--log-format", "logfmt"];
+    if (mcpCfg.ngrokDomain) {
+      ngArgs.push("--domain", mcpCfg.ngrokDomain);
+      sendLog(`[INFO] تشغيل ngrok على الدومين الثابت (${mcpCfg.ngrokDomain}) — صفر انتظار DNS...`);
+    } else {
+      sendLog(`[INFO] جاري تشغيل ngrok Tunnel الآمن...`);
+    }
+    tunnelProc = spawn(ngrokBin, ngArgs, { windowsHide: true });
+    let emittedUrl = false;
+    const emitNgrokUrl = (base) => {
+      if (emittedUrl) return;
+      emittedUrl = true;
+      currentTunnelUrl = `${String(base).replace(/\/+$/, "")}/mcp?token=${currentTunnelToken}`;
+      if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send("tunnel-url", currentTunnelUrl);
       }
+    };
+    if (mcpCfg.ngrokDomain) {
+      emitNgrokUrl(`https://${mcpCfg.ngrokDomain}`);
     }
-  };
+    const handleNgOutput = (chunk) => {
+      const text = chunk.toString("utf8");
+      const safeText = text.replace(mcpCfg.ngrokAuthToken, "***");
+      if (safeText.trim()) sendLog(safeText.trim());
+      if (!emittedUrl) {
+        const m = text.match(/url=(https:\/\/[a-z0-9.-]+\.ngrok[^\s"]+)/i);
+        if (m) emitNgrokUrl(m[1]);
+      }
+    };
+    tunnelProc.stdout.on("data", handleNgOutput);
+    tunnelProc.stderr.on("data", handleNgOutput);
+    tunnelProc.on("error", (e) => sendLog(`[ERROR] ngrok: ${e.message}`));
+    // Fallback: poll ngrok local API (127.0.0.1:4040) for dynamic URL if stdout didn't emit yet
+    if (!emittedUrl) {
+      const ngChild = tunnelProc;
+      (async () => {
+        for (let k = 0; k < 20 && !emittedUrl && tunnelProc === ngChild; k++) {
+          await new Promise((r) => setTimeout(r, 400));
+          try {
+            const tr = await fetch("http://127.0.0.1:4040/api/tunnels", { signal: AbortSignal.timeout(1000) });
+            const tj = await tr.json();
+            const found = (tj.tunnels || []).find((t) => t.public_url && /^https:\/\//i.test(t.public_url));
+            if (found) { emitNgrokUrl(found.public_url); break; }
+          } catch (_) {}
+        }
+      })();
+    }
+  } else {
+    const isRealCustom = Boolean(mcpCfg.cfTunnelToken && /^https?:\/\//i.test(mcpCfg.cfCustomUrl) && !/trycloudflare\.com/i.test(mcpCfg.cfCustomUrl));
+    if (isRealCustom) {
+      sendLog(`[INFO] تشغيل Cloudflare Named Tunnel الدائم (${mcpCfg.cfCustomUrl})...`);
+      tunnelProc = spawn(p.cloudflared, ["tunnel", "--no-autoupdate", "run", "--token", mcpCfg.cfTunnelToken], { windowsHide: true });
+      currentTunnelUrl = `${mcpCfg.cfCustomUrl}/mcp?token=${currentTunnelToken}`;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("tunnel-url", currentTunnelUrl);
+      }
+    } else {
+      if (mcpCfg.cfCustomUrl && /trycloudflare\.com/i.test(mcpCfg.cfCustomUrl)) {
+        sendLog("[WARN] تم تجاهل رابط trycloudflare.com المؤقت في خانة الرابط الدائم وتشغيل نفق سريع تلقائياً.");
+      }
+      sendLog(`[INFO] جاري إنشاء رابط Cloudflare Tunnel الآمن (إغلاق النافذة يبقيه يعمل في الخلفية بجانب الساعة)...`);
+      tunnelProc = spawn(p.cloudflared, ["tunnel", "--url", "http://127.0.0.1:47891"], { windowsHide: true });
+    }
 
-  tunnelProc.stdout.on("data", handleCfOutput);
-  tunnelProc.stderr.on("data", handleCfOutput);
-  tunnelProc.on("error", (e) => sendLog(`[ERROR] Cloudflared: ${e.message}`));
+    const handleCfOutput = (chunk) => {
+      const text = chunk.toString("utf8");
+      sendLog(text.trim());
+      if (!isRealCustom) {
+        const m = text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+        if (m && mainWindow && !mainWindow.isDestroyed()) {
+          currentTunnelUrl = `${m[0]}/mcp?token=${currentTunnelToken}`;
+          mainWindow.webContents.send("tunnel-url", currentTunnelUrl);
+        }
+      }
+    };
+
+    tunnelProc.stdout.on("data", handleCfOutput);
+    tunnelProc.stderr.on("data", handleCfOutput);
+    tunnelProc.on("error", (e) => sendLog(`[ERROR] Cloudflared: ${e.message}`));
+  }
   const tunnel = tunnelProc;
   tunnelProc.on("close", () => {
     if (tunnel !== tunnelProc) return;
