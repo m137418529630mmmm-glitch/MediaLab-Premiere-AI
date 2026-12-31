@@ -31,6 +31,7 @@ try {
   $exePath = Join-Path $dest 'app-exe-path.txt'
   if (Test-Path -LiteralPath $exePath) { Copy-Item -LiteralPath $exePath -Destination $stage }
   [IO.File]::WriteAllText((Join-Path $stage 'mcp-path.txt'),(Join-Path $root 'mcp-server\server.mjs'))
+  if (Test-Path -LiteralPath (Join-Path $dest 'MCP')) { Copy-Item -LiteralPath (Join-Path $dest 'MCP') -Destination $stage -Recurse -Force }
   if (Test-Path -LiteralPath $dest) { Move-Item -LiteralPath $dest -Destination $backup }
   try { Move-Item -LiteralPath $stage -Destination $dest }
   catch {

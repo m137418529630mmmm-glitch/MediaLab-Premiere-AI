@@ -1,4 +1,4 @@
-// MediaLab 1.0.5 | All type is shaped by Canvas in whole Arabic words.
+// MediaLab | All type is shaped by Canvas in whole Arabic words.
 // Separate namespaces keep the original IDs valid for saved projects and MCP.
 (function(G,C){
 "use strict";
@@ -95,12 +95,22 @@ function render(cv,s,o={},t,tm){
  const size=big?172:93;
  c.save();c.scale(k,k);c.font='800 '+size+'px "'+font+'",sans-serif';
  const r=Math.min(big?548:463,Math.max(big?286:165,c.measureText(main).width/2+20,sub?Math.min(420,sub.length*10):0));
- const uScale=Math.max(.4,Math.min(1.5,(Number(o.scale)||100)/100));
- const edgeM=w*.0625;
- const posX=o.position==="right"?w-edgeM-r*uScale:o.position==="left"?edgeM+r*uScale:w/2;
+ const edgeM=w*.045;
+ const extent=r+155; // includes quote marks, paper edges, rotation and shadows
+ const uScale=Math.min((w-2*edgeM)/(2*extent),Math.max(.4,Math.min(1.5,(Number(o.scale)||100)/100)));
+ const posX=o.position==="right"?w-edgeM-extent*uScale:o.position==="left"?edgeM+extent*uScale:w/2;
  const posY=big?h*.475:h*.88-72*uScale;
  c.translate(posX,posY);
- c.translate((i%2?75:-70)*(1-p),55*(1-p));c.scale((.91+.09*p)*uScale,(.91+.09*p)*uScale);
+ const uq=cap(q), eBack=1+2.2*Math.pow(uq-1,3)+1.2*Math.pow(uq-1,2);
+ if(i===0){const sc=(1.28-.28*eBack)*uScale;c.scale(sc,sc);c.rotate(.06*(1-p));}
+ else if(i===1){const hw=(r+110)*p;c.beginPath();c.rect(-hw,-360,hw*2,720);c.clip();c.scale((.92+.08*p)*uScale,(.92+.08*p)*uScale);}
+ else if(i===2){const hh=340*p;c.beginPath();c.rect(-r-140,-hh,2*r+280,hh*2);c.clip();c.scale((.9+.1*p)*uScale,(.9+.1*p)*uScale);}
+ else if(i===3){c.translate(0,-90*(1-p));c.scale((.86+.14*eBack)*uScale,(.86+.14*eBack)*uScale);}
+ else if(i===4){c.translate(0,95*(1-p));c.scale((.82+.18*p)*uScale,(.82+.18*p)*uScale);}
+ else if(i===5){c.translate(150*(1-p),-40*(1-p));c.scale((.88+.12*eBack)*uScale,(.88+.12*eBack)*uScale);}
+ else if(i===6){c.translate(-145*(1-p),0);c.transform(1,0,.15*(1-p),1,0,0);c.scale(uScale,uScale);}
+ else if(i===7){const sc=(.78+.22*eBack)*uScale;c.scale(sc,sc);c.translate(0,30*(1-p));}
+ else{c.translate(0,70*(1-p));c.scale((.85+.15*eBack)*uScale,(.85+.15*eBack)*uScale);}
  c.globalAlpha=cap(q*4);c.lineJoin="round";c.lineCap="round";
  const write=(txt,x,y,sz,col,max=2*r,out,l)=>type(c,txt,font,sz,max,x,y,col,out,l);
  const label=(y,col,sz=big?45:35)=>{if(!sub)return;c.save();c.globalAlpha*=sp;shadow(c,"#000d",3,8);type(c,sub,"IBM Plex Sans Arabic",sz,2*r,0,y+18*(1-sp),col);c.restore();};
@@ -215,23 +225,31 @@ function social(c,W,H,t,o={},i){
  c.save();c.scale(u,u);c.translate(pos.endsWith("right")?w-498:pos.endsWith("left")?498:w/2,(pos.startsWith("top")?h*.195:h*.8)+85*(1-p));
  const uSoc=Math.max(.4,Math.min(1.5,(Number(o.scale)||100)/100));c.globalAlpha*=cap(p*2);c.scale((.8+.2*p)*uSoc,(.8+.2*p)*uSoc);
  const beat=x=>1+.19*Math.sin(Math.PI*cap((t-x+.025)/.115));
- const x=i===0?87:0,l=i===0?-110:-223,r=i===0?296:223,y=i===0?0:29;
+ c.font='800 36px "Almarai","Cairo",sans-serif';
+ const measW=Math.min(440,Math.max(170,c.measureText(n).width+26));
+ const half0=Math.round((measW+610)/2);
+ const x=i===0?Math.round(half0-285):0,l=i===0?Math.round(half0-480):-223,r=i===0?Math.round(half0-76):223,y=i===0?0:29;
  const text=(s,xx,yy,sz,m,f)=>type(c,s,"Almarai",sz,m,xx,yy,f);
  shadow(c,"#0008",9,20);
  if(i===0){
-   pill(c,-377,-68,754,136,68,white);shadow(c);
-   pill(c,-348,-30,79,60,19,red);shape(c,white,[-317,-15,-317,15,-292,0]);
-   text(n,-215,0,35,89,ink);box(c,-163,-23,2,46,"#d7dbe4");
+   pill(c,-half0,-68,half0*2,136,68,white);shadow(c);
+   pill(c,-half0+26,-30,78,60,19,red);shape(c,white,[-half0+56,-15,-half0+56,15,-half0+81,0]);
+   const nameCx=-half0+122+measW/2;
+   text(n,nameCx,0,36,measW,ink);box(c,-half0+136+measW,-25,2,50,"#d7dbe4");
  }else if(i===1){
-   pill(c,-318,-109,636,222,43,ink);shadow(c);
-   pill(c,-316,-107,632,218,41,grad(c,-108,220,"#424757","#252835","#10111a"));
-   for(const d of [-1,1])for(let j=0;j<9;j++){const b=6+Math.sin(j*1.4+t*21)*4;box(c,d*(157+j*12),-64-b,5,2*b,red);}
-   text(n,0,-64,40,284,white);
+   const hw1=Math.max(330,Math.round(measW/2+155));
+   pill(c,-hw1,-109,hw1*2,222,43,ink);shadow(c);
+   pill(c,-hw1+2,-107,hw1*2-4,218,41,grad(c,-108,220,"#424757","#252835","#10111a"));
+   const waveStart=Math.max(165,Math.round(measW/2+24));
+   for(const d of [-1,1])for(let j=0;j<7;j++){const b=6+Math.sin(j*1.4+t*21)*4;box(c,d*(waveStart+j*11),-64-b,5,2*b,red);}
+   text(n,0,-64,40,Math.max(320,measW),white);
  }else if(i===2){
-   c.rotate(-.052);paper(c,218,-65,86,white);shadow(c);text(n,0,-68,41,373,ink);
+   const hw2=Math.max(230,Math.round(measW/2+42));
+   c.rotate(-.052);paper(c,hw2,-65,86,white);shadow(c);text(n,0,-68,41,hw2*1.85,ink);
  }else{
-   text(n,0,-70,45,399,white);shadow(c);
-   for(const d of [-1,1])shape(c,red,[d*207,-70,d*254,-70],4);
+   const hw3=Math.max(210,Math.round(measW/2+24));
+   text(n,0,-70,44,hw3*1.9,white);shadow(c);
+   for(const d of [-1,1])shape(c,red,[d*(hw3+12),-70,d*(hw3+58),-70],4);
  }
  c.save();c.translate(x,y);c.scale(beat(.54),beat(.54));
  const color=done?(i===0?ink:white):red;

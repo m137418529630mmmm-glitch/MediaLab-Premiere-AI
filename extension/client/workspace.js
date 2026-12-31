@@ -15,6 +15,7 @@ const tasks=[
  ["focus","fx",1,"زوم ذكي","Smart zoom","تكبير zoom focus"],
  ["motion","fx",2,"تحريك الصور","Photo motion","زوم تلقائي zoom"],
  ["effects","fx",3,"المؤثرات والألوان","Effects & looks","lumetri color blur"],
+ ["smartblur","smartblur",-1,"التمويه الذكي","Smart Blur","blur logo watermark caption zoom safety إزالة شعارات حماية المحتوى زوم تكيفي"],
  ["silence","silence",0,"حذف السكتات","Cut silence","صمت audio silent"],
  ["mogrt","lib",-1,"ملفات MOGRT","MOGRT library","قوالب موجرت"],
  ["library","lib",-1,"ملفاتي","My library","مكتبتي مجلدات ملفات import upload"],
@@ -87,7 +88,7 @@ window.mlLanguage=lang=>{
  for(const t of visTasks)$("task").add(new Option(title(t),t[0]));
  $("task").value=current;
  $("shortcuts").innerHTML="";
- for(const [key,ar,en] of [["voice","التفريغ","Voice"],["proof","التدقيق","Proof"],["highlights","المميز","Highlights"],["titles","العناوين","Titles"],["photos","الصور","Photos"],["motion","تحريك الصور","Motion"],["cuts","الانتقالات","Transitions"],["stock","بحث الوسائط","Stock"],["library","المكتبة","Library"]]){
+ for(const [key,ar,en] of [["voice","التفريغ","Voice"],["proof","التدقيق","Proof"],["highlights","المميز","Highlights"],["titles","العناوين","Titles"],["photos","الصور","Photos"],["motion","تحريك الصور","Motion"],["cuts","الانتقالات","Transitions"],["smartblur","التمويه الذكي","Smart Blur"],["stock","بحث الوسائط","Stock"],["library","المكتبة","Library"]]){
    const b=document.createElement("button");b.textContent=trans(ar,en);b.dataset.key=key;b.onclick=()=>go(key);b.className=key===current?"on":"";$("shortcuts").appendChild(b);
  }
  $("taskQuery").placeholder=trans("ابحث عن أداة","Find a tool");

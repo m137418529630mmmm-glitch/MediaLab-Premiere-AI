@@ -255,6 +255,7 @@ var MediaLabPPRO = (function () {
         projectDir: getProjectDir(),
         hasSequence: !!seq,
         sequenceName: seq ? seq.name : "",
+        sequenceId: seq ? String(seq.sequenceID || seq.name) : "",
         durationSec: 0,
         playheadSec: 0,
         videoTracks: 0,
@@ -263,6 +264,8 @@ var MediaLabPPRO = (function () {
       };
 
       if (seq) {
+        info.fps = getFps(seq);
+        info.sequence = String(seq.sequenceID || seq.name);
         info.videoTracks = seq.videoTracks.numTracks;
         info.audioTracks = seq.audioTracks.numTracks;
         try {
@@ -478,7 +481,7 @@ var MediaLabPPRO = (function () {
     }catch(e){return fail("Inserted "+count+" / "+plan.length+" • "+e.toString());}
   }
 
-  function replaceClipInPlace(filePath, targetTrackIndex, timeSec, durationHint) {
+  function replaceClipInPlace(filePath, targetTrackIndex, timeSec, durationHint, expected) {
     try {
       if (!app.project) return fail("No active project.");
       var seq = app.project.activeSequence;
@@ -486,15 +489,17 @@ var MediaLabPPRO = (function () {
       var f = new File(filePath);
       if (!f.exists) return fail("File does not exist: " + filePath);
 
-      var bin = getOrCreateMediaLabBinForPath(filePath, "Media");
-      var existing = importAndFindItem(bin, filePath);
-      if (!existing) return fail("Imported file not found in MediaLab Assets bin.");
-
+      if (expected && expected.sequenceId && String(seq.sequenceID || seq.name) !== expected.sequenceId) return fail("Sequence changed.");
       var tSecNow = Math.max(0, Number(timeSec) || 0);
       var time = new Time();
       time.seconds = tSecNow;
       var idx = typeof targetTrackIndex === "number" && targetTrackIndex >= 0 ? targetTrackIndex : 0;
       var safeIdx = ensureVideoTrack(seq, idx);
+      var track = seq.videoTracks[safeIdx];
+      if (track && track.isLocked && track.isLocked()) return fail("Track is locked.");
+      var bin = getOrCreateMediaLabBinForPath(filePath, "Media");
+      var existing = importAndFindItem(bin, filePath);
+      if (!existing) return fail("Imported file not found in MediaLab Assets bin.");
       if (Number(durationHint) > 0) {
         try { setItemTrimRangeES3(existing, Number(durationHint)); } catch (_) {}
       }
@@ -1013,7 +1018,7 @@ if (isAudioOnly) {
     var ff = total % f;
     var sec = Math.floor(total / f);
     function pad(n) { return n < 10 ? "0" + n : String(n); }
-    return "00:" + pad(Math.floor(sec / 60) % 60) + ":" + pad(sec % 60) + ":" + pad(ff);
+    return pad(Math.floor(sec / 3600)) + ":" + pad(Math.floor(sec / 60) % 60) + ":" + pad(sec % 60) + ":" + pad(ff);
   }
 
   // QE items include Empty gaps and Transitions; DOM clips do not.
@@ -1651,7 +1656,50 @@ if (isAudioOnly) {
     }
   }
 
-  function addTransitionsBetweenCuts(namesPipe, durSec, trackIdx, withAudio, coverageRatio) {
+  function collectTitleAnchorTimes(seq, baseTrackIdx) {
+    var raw = [];
+    var minTrack = Math.max(1, (typeof baseTrackIdx === "number" && baseTrackIdx >= 0) ? (baseTrackIdx + 1) : 1);
+    for (var v = minTrack; v < seq.videoTracks.numTracks; v++) {
+      var vt = seq.videoTracks[v];
+      for (var c = 0; c < vt.clips.numItems; c++) {
+        var cl = vt.clips[c];
+        var nm = String(cl.name || "");
+        var isTitleLike = (v >= minTrack + 1) ||
+          /ML_GFX|ML_HL|title|heading|chapter|caption|mogrt|عنوان|كابشن/i.test(nm) ||
+          /\.mov$|\.mogrt$/i.test(nm);
+        if (isTitleLike) {
+          var s = Number(cl.start.seconds) || 0;
+          if (s > 0.15) raw.push(s);
+        }
+      }
+    }
+    try {
+      if (seq.markers && seq.markers.numMarkers > 0) {
+        var mk = seq.markers.getFirstMarker();
+        while (mk) {
+          var ms = Number(mk.start.seconds) || 0;
+          if (ms > 0.15) raw.push(ms);
+          mk = seq.markers.getNextMarker(mk);
+        }
+      }
+    } catch (_) {}
+    raw.sort(function (a, b) { return a - b; });
+    var uniq = [];
+    for (var i = 0; i < raw.length; i++) {
+      if (!uniq.length || Math.abs(raw[i] - uniq[uniq.length - 1]) > 0.8) uniq.push(raw[i]);
+    }
+    return uniq;
+  }
+
+  function isNearAnyAnchor(sec, anchors, tol) {
+    var t = Number(tol) || 1.5;
+    for (var i = 0; i < anchors.length; i++) {
+      if (Math.abs(sec - anchors[i]) <= t) return true;
+    }
+    return false;
+  }
+
+  function addTransitionsBetweenCuts(namesPipe, durSec, trackIdx, withAudio, coverageRatio, audioTrackIdx, audioStyle, audioDurSec, onlyTitleCuts) {
     try {
       var seq = app.project.activeSequence;
       if (!seq) return fail("No active sequence.");
@@ -1707,17 +1755,49 @@ if (isAudioOnly) {
         return mask;
       }
 
+      var titleOnly = !!onlyTitleCuts;
+      var titleAnchors = titleOnly ? collectTitleAnchorTimes(seq, trackIdx >= 0 ? trackIdx : 0) : [];
+      if (titleOnly && !titleAnchors.length) {
+        return fail("لم يتم العثور على عناوين (Titles) في التراكات العلوية أو علامات (Markers) في التايم لاين.");
+      }
+
       var cachedAdj = findAdjustmentItem(app.project.rootItem);
       var added = 0, failed = 0, skipped = 0, mix = 0, v, i, qt, lastMlErr = "";
+      var placedCuts = [];
       for (v = 0; v < seq.videoTracks.numTracks; v++) {
         if (trackIdx >= 0 && v !== trackIdx) continue;
+        if (titleOnly && trackIdx < 0 && v > 0) continue; // Default to V1 for title cuts when All tracks selected
         var domTrack = seq.videoTracks[v];
+        if (domTrack.isLocked && domTrack.isLocked()) continue;
+
+        // If titleOnly, auto-razor any title start that doesn't already have a cut within +/- 1.5s
+        if (titleOnly && titleAnchors.length) {
+          var existingCuts = [];
+          for (var d0 = 1; d0 < domTrack.clips.numItems; d0++) {
+            var pe0 = Number(domTrack.clips[d0 - 1].end.seconds);
+            var cs0 = Number(domTrack.clips[d0].start.seconds);
+            if (Math.abs(cs0 - pe0) < 0.06) existingCuts.push(cs0);
+          }
+          for (var ta = 0; ta < titleAnchors.length; ta++) {
+            if (!isNearAnyAnchor(titleAnchors[ta], existingCuts, 1.5)) {
+              try {
+                var tcR = framesToTc(Math.round(titleAnchors[ta] * fps), fps);
+                qeSeq.getVideoTrackAt(v).razor(tcR);
+              } catch (_) {}
+            }
+          }
+        }
+
         var cuts = [];
         var numClips = domTrack.clips.numItems;
         for (var d = 1; d < numClips; d++) {
           var prevEnd = Number(domTrack.clips[d - 1].end.seconds);
           var curStart = Number(domTrack.clips[d].start.seconds);
-          if (Math.abs(curStart - prevEnd) < 0.06) cuts.push({ sec: curStart, idxA: d - 1, idxB: d });
+          if (Math.abs(curStart - prevEnd) < 0.06) {
+            if (!titleOnly || isNearAnyAnchor(curStart, titleAnchors, 1.5)) {
+              cuts.push({ sec: curStart, idxA: d - 1, idxB: d });
+            }
+          }
         }
         var hasOnlyMl = true;
         for (var ti = 0; ti < transitions.length; ti++) { if (transitions[ti].kind !== "ml") { hasOnlyMl = false; break; } }
@@ -1729,28 +1809,39 @@ if (isAudioOnly) {
             var choice = transitions[mix % transitions.length];
             mix++;
             var resMl = applyProceduralTransitionAtCut(seq, qeSeq, v, cuts[ci].sec, durSec, choice.name, cachedAdj, cuts[ci].idxA, cuts[ci].idxB);
-            if (resMl.ok) added++; else { failed++; lastMlErr = resMl.err; }
+            if (resMl.ok) { added++; placedCuts.push({ sec: cuts[ci].sec, name: choice.name }); }
+            else { failed++; lastMlErr = resMl.err; }
           }
         } else {
           qt = qeSeq.getVideoTrackAt(v);
           var pairs = [];
           for (i = qt.numItems - 1; i >= 1; i--) {
             var cItem = qt.getItemAt(i), pItem = qt.getItemAt(i - 1);
-            if (qeItemKind(cItem) === "Clip" && qeItemKind(pItem) === "Clip") pairs.push(i);
+            if (qeItemKind(cItem) === "Clip" && qeItemKind(pItem) === "Clip") {
+              var cSec = 0;
+              try { cSec = Number(cItem.start.secs); } catch (_) { cSec = 0; }
+              if (!titleOnly || isNearAnyAnchor(cSec, titleAnchors, 1.5)) {
+                pairs.push({ idx: i, sec: cSec });
+              }
+            }
           }
           var natMask = buildSelectionMask(pairs.length);
           for (var pi = 0; pi < pairs.length; pi++) {
             if (!natMask[pi]) { skipped++; continue; }
-            var cur = qt.getItemAt(pairs[pi]);
+            var cur = qt.getItemAt(pairs[pi].idx);
             var tChoice = transitions[mix % transitions.length];
             mix++;
             if (tChoice.kind === "ml") {
               var cutIdx = Math.min(cuts.length - 1, Math.max(0, cuts.length - 1 - pi));
               var resM2 = (cuts.length > 0) ? applyProceduralTransitionAtCut(seq, qeSeq, v, cuts[cutIdx].sec, durSec, tChoice.name, cachedAdj, cuts[cutIdx].idxA, cuts[cutIdx].idxB) : { ok: false, err: "No cut time." };
-              if (resM2.ok) added++; else { failed++; lastMlErr = resM2.err; }
+              if (resM2.ok) { added++; placedCuts.push({ sec: cuts[cutIdx].sec, name: tChoice.name }); }
+              else { failed++; lastMlErr = resM2.err; }
             } else {
-              var prevIt = qt.getItemAt(pairs[pi] - 1);
-              if (tryAddTransition(qt, cur, tChoice.tr, frames, fps, prevIt)) added++; else failed++;
+              var prevIt = qt.getItemAt(pairs[pi].idx - 1);
+              if (tryAddTransition(qt, cur, tChoice.tr, frames, fps, prevIt)) {
+                added++;
+                placedCuts.push({ sec: pairs[pi].sec, name: tChoice.name });
+              } else failed++;
             }
           }
         }
@@ -1759,15 +1850,18 @@ if (isAudioOnly) {
 
       var audioAdded = 0;
       if (withAudio) {
-        var at = qe.project.getAudioTransitionByName("Constant Power");
+        var aStyle = String(audioStyle || "Constant Power");
+        var aFrames = Math.max(2, Math.round(Number(audioDurSec || durSec || 0.4) * fps));
+        var aTrIdx = (typeof audioTrackIdx === "number" && !isNaN(audioTrackIdx)) ? audioTrackIdx : trackIdx;
+        var at = qe.project.getAudioTransitionByName(aStyle) || qe.project.getAudioTransitionByName("Constant Power");
         if (at) {
           for (var a = 0; a < seq.audioTracks.numTracks; a++) {
-            if (trackIdx >= 0 && a !== trackIdx) continue;
+            if (aTrIdx >= 0 && a !== aTrIdx) continue;
             var qat = qeSeq.getAudioTrackAt(a);
             for (i = qat.numItems - 1; i >= 1; i--) {
               var c2 = qat.getItemAt(i), p2 = qat.getItemAt(i - 1);
               if (qeItemKind(c2) === "Clip" && qeItemKind(p2) === "Clip") {
-                if (tryAddTransition(qat, c2, at, frames, fps)) audioAdded++;
+                if (tryAddTransition(qat, c2, at, aFrames, fps, p2)) audioAdded++;
               }
             }
           }
@@ -1775,9 +1869,149 @@ if (isAudioOnly) {
       }
 
       if (added === 0 && failed === 0) return fail("لا توجد تقطيعات متلامسة على التراك المختار — جرّب اختيار V1 أو All tracks.");
-      return ok({ added: added, failed: failed, audioAdded: audioAdded, durationFrames: frames, used: usedNames });
+      return ok({ added: added, failed: failed, audioAdded: audioAdded, durationFrames: frames, used: usedNames, placedCuts: placedCuts });
     } catch (e) {
       return fail("addTransitionsBetweenCuts error: " + e.toString());
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Smart Mirror Handles (Zero-Leak Cuts) & Standalone Audio Crossfades
+  // ---------------------------------------------------------------------
+  function getCutEdgeSpecs(trackIdx, durSec, coverageRatio, onlyTitleCuts) {
+    try {
+      var seq = app.project.activeSequence;
+      if (!seq) return fail("No active sequence.");
+      var fps = getFps(seq);
+      var seqW = Number(seq.frameSizeHorizontal) || 1920;
+      var seqH = Number(seq.frameSizeVertical) || 1080;
+      var titleOnly = !!onlyTitleCuts;
+      var titleAnchors = titleOnly ? collectTitleAnchorTimes(seq, trackIdx >= 0 ? trackIdx : 0) : [];
+      var cov = (typeof coverageRatio === "number" && coverageRatio > 0 && coverageRatio <= 1) ? coverageRatio : 1.0;
+      var cuts = [];
+      for (var v = 0; v < seq.videoTracks.numTracks; v++) {
+        if (trackIdx >= 0 && v !== trackIdx) continue;
+        if (titleOnly && trackIdx < 0 && v > 0) continue;
+        var vt = seq.videoTracks[v];
+        var numClips = vt.clips.numItems;
+        for (var d = 1; d < numClips; d++) {
+          var clA = vt.clips[d - 1];
+          var clB = vt.clips[d];
+          var endA = Number(clA.end.seconds) || 0;
+          var startB = Number(clB.start.seconds) || 0;
+          if (Math.abs(startB - endA) >= 0.06) continue;
+          if (titleOnly && !isNearAnyAnchor(startB, titleAnchors, 1.5)) continue;
+          var mpA = "", mpB = "";
+          try { if (clA.projectItem && clA.projectItem.getMediaPath) mpA = String(clA.projectItem.getMediaPath() || ""); } catch (_) {}
+          try { if (clB.projectItem && clB.projectItem.getMediaPath) mpB = String(clB.projectItem.getMediaPath() || ""); } catch (_) {}
+          if (!mpA || !mpB) continue;
+          var startA = Number(clA.start.seconds) || 0;
+          var endB = Number(clB.end.seconds) || 0;
+          cuts.push({
+            trackIndex: v,
+            cutSec: startB,
+            clipA: {
+              mediaPath: mpA,
+              startSec: startA,
+              endSec: endA,
+              durSec: Math.max(0.04, endA - startA),
+              inPointSec: Number(clA.inPoint.seconds) || 0,
+              outPointSec: Number(clA.outPoint.seconds) || 0
+            },
+            clipB: {
+              mediaPath: mpB,
+              startSec: startB,
+              endSec: endB,
+              durSec: Math.max(0.04, endB - startB),
+              inPointSec: Number(clB.inPoint.seconds) || 0,
+              outPointSec: Number(clB.outPoint.seconds) || 0
+            }
+          });
+        }
+      }
+      if (!cuts.length) return fail("لا توجد تقطيعات متلامسة على التراك المختار.");
+      if (cov < 0.99 && cuts.length > 1) {
+        var keep = Math.max(1, Math.round(cuts.length * cov));
+        var step = cuts.length / keep;
+        var picked = [];
+        for (var k = 0; k < keep; k++) {
+          picked.push(cuts[Math.min(cuts.length - 1, Math.floor(k * step))]);
+        }
+        cuts = picked;
+      }
+      return ok({ cuts: cuts, fps: fps, seqW: seqW, seqH: seqH });
+    } catch (e) {
+      return fail("getCutEdgeSpecs error: " + e.toString());
+    }
+  }
+
+  function replaceEdgeWithMirrorClip(filePath, targetTrackIndex, timelineStartSec, mediaInSec, mediaOutSec) {
+    try {
+      if (!app.project) return fail("No active project.");
+      var seq = app.project.activeSequence;
+      if (!seq) return fail("No active sequence.");
+      var f = new File(filePath);
+      if (!f.exists) return fail("Edge file not found: " + filePath);
+
+      var bin = getOrCreateMediaLabBinForPath(filePath, "Transitions");
+      var item = importAndFindItem(bin, filePath);
+      if (!item) return fail("Failed to import edge clip.");
+
+      var TICKS_PER_SEC = 254016000000;
+      var inTicks = String(Math.max(0, Math.round(Number(mediaInSec || 0) * TICKS_PER_SEC)));
+      var outTicks = String(Math.max(1, Math.round(Number(mediaOutSec || 0.5) * TICKS_PER_SEC)));
+      try { item.setInPoint(inTicks, 4); } catch (_) { try { item.setInPoint(inTicks, 1); } catch (_2) {} }
+      try { item.setOutPoint(outTicks, 4); } catch (_) { try { item.setOutPoint(outTicks, 1); } catch (_2) {} }
+
+      var t = new Time();
+      t.seconds = Math.max(0, Number(timelineStartSec) || 0);
+      var idx = typeof targetTrackIndex === "number" && targetTrackIndex >= 0 ? targetTrackIndex : 0;
+      var safeIdx = ensureVideoTrack(seq, idx);
+      if (seq.videoTracks[safeIdx].overwriteClip(item, t) === false) {
+        return fail("Premiere could not place mirror edge clip.");
+      }
+      return ok({ placed: true, trackIndex: safeIdx, timeSec: t.seconds });
+    } catch (e) {
+      return fail("replaceEdgeWithMirrorClip error: " + e.toString());
+    }
+  }
+
+  function addAudioTransitionsBetweenCuts(styleName, durSec, audioTrackIdx, coverageRatio) {
+    try {
+      var seq = app.project.activeSequence;
+      if (!seq) return fail("No active sequence.");
+      app.enableQE();
+      var qeSeq = qe.project.getActiveSequence();
+      if (!qeSeq) return fail("QE active sequence unavailable.");
+      var fps = getFps(seq);
+      var frames = Math.max(2, Math.round(Number(durSec || 0.4) * fps));
+      var style = String(styleName || "Constant Power");
+      var at = qe.project.getAudioTransitionByName(style) || qe.project.getAudioTransitionByName("Constant Power");
+      if (!at) return fail("Audio transition not found: " + style);
+
+      var cov = (typeof coverageRatio === "number" && coverageRatio > 0 && coverageRatio <= 1) ? coverageRatio : 1.0;
+      var added = 0, failed = 0;
+      for (var a = 0; a < seq.audioTracks.numTracks; a++) {
+        if (audioTrackIdx >= 0 && a !== audioTrackIdx) continue;
+        var qat = qeSeq.getAudioTrackAt(a);
+        if (!qat) continue;
+        var pairs = [];
+        for (var i = qat.numItems - 1; i >= 1; i--) {
+          var c2 = qat.getItemAt(i), p2 = qat.getItemAt(i - 1);
+          if (qeItemKind(c2) === "Clip" && qeItemKind(p2) === "Clip") pairs.push(i);
+        }
+        var keep = cov >= 0.99 ? pairs.length : Math.max(1, Math.round(pairs.length * cov));
+        var step = pairs.length / Math.max(1, keep);
+        for (var k = 0; k < keep && k < pairs.length; k++) {
+          var idxP = pairs[Math.min(pairs.length - 1, Math.floor(k * step))];
+          var cur = qat.getItemAt(idxP), prev = qat.getItemAt(idxP - 1);
+          if (tryAddTransition(qat, cur, at, frames, fps, prev)) added++; else failed++;
+        }
+      }
+      if (added === 0 && failed === 0) return fail("لا توجد مقاطع صوت متلامسة على التراك المختار.");
+      return ok({ added: added, failed: failed, style: style, durationFrames: frames });
+    } catch (e) {
+      return fail("addAudioTransitionsBetweenCuts error: " + e.toString());
     }
   }
 
@@ -2763,6 +2997,7 @@ if (isAudioOnly) {
       var targets = [];
       for (var v = seq.videoTracks.numTracks - 1; v >= 0; v--) {
         var vt = seq.videoTracks[v];
+        if(vt.isLocked && vt.isLocked())continue;
         for (var c = 0; c < vt.clips.numItems; c++) {
           if (vt.clips[c].isSelected()) targets.push(vt.clips[c]);
         }
@@ -2771,6 +3006,7 @@ if (isAudioOnly) {
         var ph = Number(seq.getPlayerPosition().seconds);
         for (var v2 = seq.videoTracks.numTracks - 1; v2 >= 0; v2--) {
           var vt2 = seq.videoTracks[v2];
+          if(vt2.isLocked && vt2.isLocked())continue;
           for (var c2 = 0; c2 < vt2.clips.numItems; c2++) {
             var cl = vt2.clips[c2];
             if (Number(cl.start.seconds) <= ph + 0.02 && Number(cl.end.seconds) >= ph - 0.02) {
@@ -2781,7 +3017,7 @@ if (isAudioOnly) {
         }
       }
       if (!targets.length) return fail("حدد كليب العنوان على التايملاين أو ضع المؤشر فوقه أولاً.");
-      var lastVal = 100;
+      var lastVal = 100, changed = 0;
       for (var i = 0; i < targets.length; i++) {
         var props = findMotionProps(targets[i], true);
         if (!props || !props.scale) continue;
@@ -2791,10 +3027,10 @@ if (isAudioOnly) {
           ? Math.max(20, Math.min(300, Math.round(cur + deltaPct)))
           : Math.max(20, Math.min(300, Number(scalePct) || 100));
         try {
-          if (props.scale.isTimeVarying && props.scale.isTimeVarying()) props.scale.setTimeVarying(false);
+          if (props.scale.isTimeVarying && props.scale.isTimeVarying()) continue;
           props.scale.setValue(nextVal, true);
           // Keep lower-third / caption clips locked in bottom-right corner instead of drifting UP/LEFT toward center when shrunk
-          if (props.pos && cur !== nextVal) {
+          if (props.pos && cur !== nextVal && !(props.pos.isTimeVarying && props.pos.isTimeVarying())) {
             try {
               var posVal = props.pos.getValue();
               if (posVal && posVal.length >= 2) {
@@ -2813,16 +3049,17 @@ if (isAudioOnly) {
               }
             } catch (_pErr) {}
           }
-          lastVal = nextVal;
+          lastVal = nextVal; changed++;
         } catch (_) {}
       }
-      return ok({ count: targets.length, scale: lastVal });
+      if (!changed) return fail("No unlocked clip with editable (non-keyframed) scale.");
+      return ok({ count: changed, skipped: targets.length - changed, scale: lastVal });
     } catch (e) {
       return fail("scaleSelectedClip error: " + e.toString());
     }
   }
 
-  function getSelectedMediaItems() {
+  function getSelectedMediaItems(includeAudio) {
     try {
       var seq = app.project.activeSequence;
       var fps = 30;
@@ -2880,6 +3117,8 @@ if (isAudioOnly) {
             var mot = readMotion(cl);
             items.push({
               source: "timeline_selected",
+              kind: "video",
+              sequenceId: String(seq.sequenceID || seq.name),
               name: String(cl.name || ""),
               mediaPath: mp,
               trackIndex: v,
@@ -2898,6 +3137,23 @@ if (isAudioOnly) {
             });
           }
         }
+        // Audio separation can explicitly request selected audio without changing photo/video tools.
+        if (includeAudio) {
+          for (var ai = seq.audioTracks.numTracks - 1; ai >= 0; ai--) {
+            var at = seq.audioTracks[ai];
+            for (var ac = 0; ac < at.clips.numItems; ac++) {
+              var acl = at.clips[ac];
+              if (!acl.isSelected()) continue;
+              var ap = "";
+              try { ap = String(acl.projectItem.getMediaPath() || ""); } catch (_) {}
+              if (!ap) continue;
+              items.push({source:"timeline_selected", kind:"audio", sequenceId:String(seq.sequenceID || seq.name),
+                name:String(acl.name || ""),mediaPath:ap,trackIndex:ai,startSec:Number(acl.start.seconds),
+                endSec:Number(acl.end.seconds),durationSec:Number(acl.end.seconds)-Number(acl.start.seconds),
+                inPointSec:Number(acl.inPoint.seconds),outPointSec:Number(acl.outPoint.seconds),fps:fps});
+            }
+          }
+        }
         // Fallback: clip directly under playhead on topmost video track
         if (!items.length) {
           for (var v2 = seq.videoTracks.numTracks - 1; v2 >= 0; v2--) {
@@ -2911,6 +3167,8 @@ if (isAudioOnly) {
                 if (mp2) {
                   items.push({
                     source: "timeline_playhead",
+                    kind: "video",
+                    sequenceId: String(seq.sequenceID || seq.name),
                     name: String(cl2.name || ""),
                     mediaPath: mp2,
                     trackIndex: v2,
@@ -3005,6 +3263,9 @@ if (isAudioOnly) {
     setClipVolume: setClipVolume,
     setClipEnabled: setClipEnabled,
     getMediaAtTime: getMediaAtTime,
-    scaleSelectedClip: scaleSelectedClip
+    scaleSelectedClip: scaleSelectedClip,
+    getCutEdgeSpecs: getCutEdgeSpecs,
+    replaceEdgeWithMirrorClip: replaceEdgeWithMirrorClip,
+    addAudioTransitionsBetweenCuts: addAudioTransitionsBetweenCuts
   };
 })();

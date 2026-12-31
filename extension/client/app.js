@@ -933,7 +933,7 @@
       }
       case "add_transitions":
         return await evalPpro(
-          `MediaLabPPRO.addTransitionsBetweenCuts(${JSON.stringify(String(params.transitions || "Cross Dissolve"))}, ${Number(params.durationSec || 0.5)}, ${typeof params.trackIndex === "number" ? params.trackIndex : -1}, ${!!params.audioCrossfade}, ${typeof params.coverageRatio === "number" ? params.coverageRatio : 1.0})`
+          `MediaLabPPRO.addTransitionsBetweenCuts(${JSON.stringify(String(params.transitions || "Cross Dissolve"))}, ${Number(params.durationSec || 0.5)}, ${typeof params.trackIndex === "number" ? params.trackIndex : -1}, ${!!params.audioCrossfade}, ${typeof params.coverageRatio === "number" ? params.coverageRatio : 1.0}, ${typeof params.audioTrackIndex === "number" ? params.audioTrackIndex : -1}, ${JSON.stringify(String(params.audioStyle || "Constant Power"))}, ${Number(params.audioDurSec || 0.4)}, ${!!params.onlyTitleCuts})`
         );
       case "auto_zoom_images":
         return await evalPpro(
@@ -991,6 +991,12 @@
       case "apply_color_grade":
         return await evalPpro(
           `MediaLabPPRO.applyBasicColor(${numOrNull(params.exposure)}, ${numOrNull(params.contrast)}, ${numOrNull(params.saturation)}, ${numOrNull(params.temperature)})`
+        );
+      case "get_selected_media_items":
+        return await evalPpro("MediaLabPPRO.getSelectedMediaItems("+Boolean(params.includeAudio)+")");
+      case "insert_media_at_time":
+        return await evalPpro(
+          `MediaLabPPRO.insertMediaAtTime(${JSON.stringify(String(params.filePath || ""))}, ${typeof params.trackIndex === "number" ? params.trackIndex : 1}, ${Number(params.timeSec || 0)}, ${!!params.isAudioOnly}, ${Number(params.durationHint || 0)})`
         );
       case "scale_selected_clip":
         return await evalPpro(`MediaLabPPRO.scaleSelectedClip(${Number(params.scalePct) || 100}, ${Number(params.deltaPct) || 0})`);
@@ -2272,7 +2278,7 @@
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
     const ac = (getSettings().alphaCodec || "qpng");
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.35-exact-"+ac,...parts])).digest("hex").slice(0,24);
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.40-exact-"+ac,...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2571,7 +2577,7 @@
       try { const seqInf = await refreshProjectInfo(); if (seqInf && seqInf.ok && seqInf.data && Number(seqInf.data.fps) >= 12) fps = Number(seqInf.data.fps); } catch (_) {}
       const timing = MLGraphics.defaultTiming(style.kind, o.dur || gfxDur());
       const origDur = timing.D;
-      const renderDur = origDur + getTitleHoldPadSec();
+      const renderDur = origDur + (style.kind==="title" ? getTitleHoldPadSec() : GFX_HOLD_PAD_SEC);
       timing.D = renderDur;
       timing.O = 0;
       const frames = Math.round(renderDur * fps);
@@ -2630,7 +2636,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.35";
+        const CUR_VER = "1.0.40";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -3008,50 +3014,240 @@
       return Array.from(new Set(safe)).join("|");
     }
 
+    async function buildMirrorEdgeClipFFmpeg(mediaPath, srcStartSec, edgeDurSec, handleDurSec, side, fps, outPath) {
+      const ffmpegBin = requireFfmpeg();
+      const safeEdge = Math.max(0.12, Number(edgeDurSec) || 0.6);
+      const safeHandle = Math.max(0.12, Math.min(safeEdge, Number(handleDurSec) || 0.5));
+      const ss = Math.max(0, Number(srcStartSec) || 0);
+      let fc = "";
+      if (side === "tail") {
+        // Extract [ss .. ss+safeEdge] and append reversed last safeHandle seconds as clean same-shot handle
+        const hStart = Math.max(0, safeEdge - safeHandle);
+        fc = `[0:v]trim=start=0:duration=${safeEdge.toFixed(4)},setpts=PTS-STARTPTS,split=2[main][hsrc];` +
+             `[hsrc]trim=start=${hStart.toFixed(4)}:duration=${safeHandle.toFixed(4)},setpts=PTS-STARTPTS,reverse[hrev];` +
+             `[main][hrev]concat=n=2:v=1:a=0,fps=${Math.round(fps || 30)}[v]`;
+      } else {
+        // Prepend reversed first safeHandle seconds before [ss .. ss+safeEdge]
+        fc = `[0:v]trim=start=0:duration=${safeEdge.toFixed(4)},setpts=PTS-STARTPTS,split=2[main][hsrc];` +
+             `[hsrc]trim=start=0:duration=${safeHandle.toFixed(4)},setpts=PTS-STARTPTS,reverse[hrev];` +
+             `[hrev][main]concat=n=2:v=1:a=0,fps=${Math.round(fps || 30)}[v]`;
+      }
+      const args = [
+        "-y",
+        "-ss", ss.toFixed(4),
+        "-t", (safeEdge + 0.25).toFixed(4),
+        "-i", mediaPath,
+        "-filter_complex", fc,
+        "-map", "[v]",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-an", "-movflags", "+faststart",
+        outPath
+      ];
+      await new Promise((resolve, reject) => {
+        cp.execFile(ffmpegBin, args, { maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, _out, serr) => {
+          if (err) reject(new Error(serr || err.message));
+          else resolve();
+        });
+      });
+      return { outPath, safeEdge, safeHandle };
+    }
+
+    function classifyTransitionSfxCategory(trName) {
+      const s = String(trName || "").toLowerCase();
+      if (/flash|burn|light|leak|glow|flare|additive|rays|solar|white|حرق|نبضة/.test(s)) return "flash";
+      if (/impact|chaos|glitch|smash|quake|bounce|black|فحم/.test(s)) return "impact";
+      if (/shutter|paper|fold|page|curtain|wipe|barn|iris|clock|ink|strip|ورق/.test(s)) return "shutter";
+      if (/whip|push|slide|spin|zoom|swish|blur|stretch|motion|pan|roll|sweep|sport/.test(s)) return "whoosh";
+      return "soft";
+    }
+
+    function getTransitionSfxRoot() {
+      const dir = path.join(getAssetsDir("SFX"), "Transitions");
+      for (const cat of ["whoosh", "flash", "impact", "shutter", "soft"]) {
+        fs.mkdirSync(path.join(dir, cat), { recursive: true });
+      }
+      return dir;
+    }
+
+    async function ensureStudioSfxForCategory(cat) {
+      const catDir = path.join(getTransitionSfxRoot(), cat);
+      const listAudio = () => fs.readdirSync(catDir)
+        .filter((f) => /\.(wav|mp3|m4a|aif|aiff)$/i.test(f) && !f.startsWith("_"))
+        .map((f) => path.join(catDir, f));
+
+      // Priority 1: User's own real studio SFX pack or previously cached real Freesound recordings
+      let existing = listAudio();
+      if (existing.length > 0) return existing;
+
+      // Priority 2: Auto-fetch real studio recordings from Freesound API (cached forever locally)
+      const s = getSettings();
+      if (s && s.keyFreesound) {
+        const queries = {
+          whoosh: "cinematic whoosh transition swish",
+          flash: "film burn light flash whoosh",
+          impact: "cinematic sub boom impact hit",
+          shutter: "camera shutter paper swish foley",
+          soft: "cinematic soft air whoosh swell"
+        };
+        try {
+          const q = queries[cat] || queries.whoosh;
+          const url = `https://freesound.org/apiv2/search/text/?query=${encodeURIComponent(q)}&filter=duration:[0.25%20TO%202.2]&fields=id,name,previews&page_size=4&token=${encodeURIComponent(s.keyFreesound)}`;
+          const resp = await fetchBounded(url, {}, 12000);
+          if (resp.ok) {
+            const data = await resp.json();
+            const hits = (data.results || []).slice(0, 3);
+            for (let i = 0; i < hits.length; i++) {
+              const mp3Url = hits[i]?.previews?.["preview-hq-mp3"];
+              if (!mp3Url) continue;
+              const dl = await fetchBounded(mp3Url, {}, 15000);
+              if (dl.ok) {
+                const buf = Buffer.from(await dl.arrayBuffer());
+                if (buf.length > 2048) {
+                  fs.writeFileSync(path.join(catDir, `studio_${cat}_${hits[i].id}.mp3`), buf);
+                }
+              }
+            }
+            existing = listAudio();
+            if (existing.length > 0) return existing;
+          }
+        } catch (_) {}
+      }
+
+      // Priority 3: Offline acoustic cinema air-foley fallback (filtered pink/brown noise air-sweep, ZERO cheesy synth beeps/pops!)
+      const fbPath = path.join(catDir, `_cinema_air_${cat}.wav`);
+      if (!fs.existsSync(fbPath)) {
+        const ffmpegBin = requireFfmpeg();
+        const filters = {
+          whoosh: "anoisesrc=color=pink:duration=0.65:sample_rate=44100,bandpass=f=480:width_type=h:w=520,afade=t=in:st=0:d=0.22:curve=qsin,afade=t=out:st=0.26:d=0.39:curve=exp,volume=-5dB",
+          flash: "anoisesrc=color=white:duration=0.55:sample_rate=44100,bandpass=f=1800:width_type=h:w=1400,afade=t=in:st=0:d=0.08:curve=qsin,afade=t=out:st=0.10:d=0.45:curve=exp,volume=-8dB",
+          impact: "anoisesrc=color=brown:duration=0.85:sample_rate=44100,lowpass=f=160,afade=t=in:st=0:d=0.03,afade=t=out:st=0.08:d=0.77:curve=exp,volume=-2dB",
+          shutter: "anoisesrc=color=pink:duration=0.32:sample_rate=44100,highpass=f=900,lowpass=f=4200,afade=t=in:st=0:d=0.02,afade=t=out:st=0.05:d=0.27:curve=exp,volume=-6dB",
+          soft: "anoisesrc=color=brown:duration=0.75:sample_rate=44100,bandpass=f=320:width_type=h:w=360,afade=t=in:st=0:d=0.32:curve=qsin,afade=t=out:st=0.36:d=0.39:curve=qsin,volume=-7dB"
+        };
+        const af = filters[cat] || filters.whoosh;
+        await new Promise((resolve, reject) => {
+          cp.execFile(ffmpegBin, ["-y", "-f", "lavfi", "-i", af, "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le", fbPath], { windowsHide: true }, (err) => err ? reject(err) : resolve());
+        });
+      }
+      return [fbPath];
+    }
+
+    window.__mlEnsureSfx = ensureStudioSfxForCategory;
+    const btnOpenSfxDir = document.getElementById("btnOpenTransSfxDir");
+    if (btnOpenSfxDir) {
+      btnOpenSfxDir.onclick = () => {
+        const dir = getTransitionSfxRoot();
+        try {
+          if (process.platform === "win32") cp.spawn("explorer", [dir], { detached: true, stdio: "ignore" }).unref();
+          else cp.spawn("open", [dir], { detached: true, stdio: "ignore" }).unref();
+          toast("📂 ضع أصوات الـ SFX الحقيقية داخل مجلدات whoosh / flash / impact / shutter / soft وسيستخدمها البرنامج تلقائيًا.");
+        } catch (e) { toast(dir); }
+      };
+    }
+
     document.getElementById("btnAutoTransitions").onclick = async () => {
       const names = document.getElementById("selTransition").value;
-      if (!names) return toast("لا يوجد انتقال متاح. اختر انتقالات Premiere أو أعد الفحص.",true);
+      if (!names) return toast("لا يوجد انتقال متاح. اختر انتقالات Premiere أو أعد الفحص.", true);
       const safeChk = document.getElementById("chkSafeNoHandles");
+      const sfxChk = document.getElementById("chkTransSfx");
+      const sfxTrack = Number(document.getElementById("selTransSfxTrack")?.value ?? 2);
       const dur = Number(document.getElementById("numTransDur").value || 0.5);
       const track = Number(document.getElementById("selTransTrack").value);
       const audio = document.getElementById("chkAudioFade").checked;
+      const audioTrack = Number(document.getElementById("selAudioTransTrack")?.value ?? -1);
+      const audioStyle = document.getElementById("selAudioTransStyle")?.value || "Constant Power";
+      const audioDur = Number(document.getElementById("numAudioTransDur")?.value || 0.4);
       const covEl = document.getElementById("selTransCoverage");
-      const cov = covEl ? Number(covEl.value || 1) : 1;
+      const covRaw = covEl ? covEl.value : "1";
+      const onlyTitleCuts = covRaw === "titles";
+      const cov = onlyTitleCuts ? 1.0 : Number(covRaw || 1);
 
-      // ROOT FIX: Safe No-Handles Mode uses ultra-fast transparent Overlay clips on track above (100% visible, 0 handles!)
-      const trSource = document.getElementById("selTransSource")?.value || "premiere";
-      if (trSource === "premiere" && safeChk && safeChk.checked && typeof MLTransitions !== "undefined") {
+      if (safeChk && safeChk.checked) {
         try {
-          const baseTrack = track >= 0 ? track : 0;
-          const overlayTrack = baseTrack + 1;
-          const low = String(names || "").toLowerCase();
-          let pickIds = [];
-          if (low.indexOf("black") !== -1) pickIds = ["تدرج الفحم"];
-          else if (low.indexOf("white") !== -1 || low.indexOf("flash") !== -1) pickIds = ["نبضة ضوئية"];
-          else if (low.indexOf("film") !== -1 || low.indexOf("burn") !== -1 || low.indexOf("leak") !== -1) pickIds = ["حرق نيجاتيف"];
-          else if (low.indexOf("push") !== -1 || low.indexOf("slide") !== -1 || low.indexOf("wipe") !== -1 || low.indexOf("whip") !== -1) pickIds = ["طي الورق"];
-          else if (low.indexOf("|") !== -1) pickIds = ["تدرج الفحم", "حرق نيجاتيف", "طي الورق"];
-          else pickIds = ["تدرج الفحم"];
-
-          const styles = pickIds.map((nm) => MLTransitions.styles.find((s) => s.name === nm) || MLTransitions.styles[0]);
-          toast("جاري تجهيز انتقالات شفافة بدون Handles...");
-          const files = [];
-          for (let i = 0; i < styles.length; i++) {
-            files.push(await renderFastTransitionOverlay(styles[i], { dur, res: { W: 1280, H: 720 }, fps: 30 }));
+          toast("جاري عزل حواف التقطيعات وحقن Smart Mirror Handles بدون تقصير المدة...");
+          const specRes = await evalPpro(`MediaLabPPRO.getCutEdgeSpecs(${track}, ${dur}, ${cov}, ${onlyTitleCuts})`);
+          if (!specRes.ok || !specRes.data || !specRes.data.cuts || !specRes.data.cuts.length) {
+            return toast(specRes.error || "لا توجد تقطيعات متلامسة على التراك المختار.", true);
           }
-          const r = await evalPpro(`MediaLabPPRO.placeOverlaysAtCuts(${JSON.stringify(files.join("|"))}, ${overlayTrack}, ${baseTrack}, ${dur}, ${cov})`);
-          if (!r.ok) toast(r.error, true);
-          else toast(`✅ تم إضافة ${r.data.placed} انتقال شفاف على V${overlayTrack + 1} (بدون إظهار الأجزاء المقصوصة)!`);
+          const { cuts, fps } = specRes.data;
+          const outDir = getAssetsDir("Transitions");
+          const dynHandle = Math.max(0.5, dur * 0.75);
+          let isolated = 0;
+
+          for (let i = 0; i < cuts.length; i++) {
+            const c = cuts[i];
+            const edgeA = Math.min(c.clipA.durSec * 0.45, Math.max(0.6, dur * 0.8));
+            const edgeB = Math.min(c.clipB.durSec * 0.45, Math.max(0.6, dur * 0.8));
+            const hA = Math.min(edgeA, dynHandle);
+            const hB = Math.min(edgeB, dynHandle);
+            const stamp = `${Date.now()}_${i}`;
+
+            // Tail edge of Clip A (ends exactly at cutSec; handle appended after outPoint)
+            const tailSrcStart = Math.max(0, c.clipA.outPointSec - edgeA);
+            const tailFile = path.join(outDir, `ML_EDGE_A_${stamp}.mp4`);
+            const rA = await buildMirrorEdgeClipFFmpeg(c.clipA.mediaPath, tailSrcStart, edgeA, hA, "tail", fps, tailFile);
+            await evalPpro(`MediaLabPPRO.replaceEdgeWithMirrorClip(${JSON.stringify(tailFile)}, ${c.trackIndex}, ${(c.cutSec - rA.safeEdge).toFixed(4)}, 0, ${rA.safeEdge.toFixed(4)})`);
+
+            // Head edge of Clip B (starts exactly at cutSec; handle prepended before inPoint)
+            const headSrcStart = Math.max(0, c.clipB.inPointSec);
+            const headFile = path.join(outDir, `ML_EDGE_B_${stamp}.mp4`);
+            const rB = await buildMirrorEdgeClipFFmpeg(c.clipB.mediaPath, headSrcStart, edgeB, hB, "head", fps, headFile);
+            await evalPpro(`MediaLabPPRO.replaceEdgeWithMirrorClip(${JSON.stringify(headFile)}, ${c.trackIndex}, ${c.cutSec.toFixed(4)}, ${rB.safeHandle.toFixed(4)}, ${(rB.safeHandle + rB.safeEdge).toFixed(4)})`);
+            isolated++;
+            toast(`جاري عزل حواف القطع (${isolated}/${cuts.length})...`);
+          }
         } catch (e) {
-          toast(e.message, true);
+          return toast(`خطأ في عزل حواف القطع: ${e.message}`, true);
         }
-        return;
       }
 
-      toast("Adding transitions...");
-      const r = await executeBridgeAction("add_transitions", { transitions: names, durationSec: dur, trackIndex: track, audioCrossfade: audio, coverageRatio: cov }, true);
-      toast(r.ok ? `Added ${r.data.added} transitions${r.data.failed ? ` (${r.data.failed} skipped)` : ""}` : r.error, !r.ok);
+      toast("جاري تطبيق الانتقالات...");
+      const r = await executeBridgeAction("add_transitions", {
+        transitions: names,
+        durationSec: dur,
+        trackIndex: track,
+        audioCrossfade: audio,
+        coverageRatio: cov,
+        audioTrackIndex: audioTrack,
+        audioStyle: audioStyle,
+        audioDurSec: audioDur,
+        onlyTitleCuts: onlyTitleCuts
+      }, true);
+      let sfxAdded = 0;
+      if (r.ok && sfxChk && sfxChk.checked && r.data && Array.isArray(r.data.placedCuts) && r.data.placedCuts.length) {
+        try {
+          toast(`🎬 جاري تجهيز وإدراج المؤثرات الصوتية لـ ${r.data.placedCuts.length} انتقال...`);
+          const catCache = {};
+          for (let si = 0; si < r.data.placedCuts.length; si++) {
+            const pc = r.data.placedCuts[si];
+            const cat = classifyTransitionSfxCategory(pc.name);
+            if (!catCache[cat]) catCache[cat] = await ensureStudioSfxForCategory(cat);
+            const pool = catCache[cat];
+            if (!pool || !pool.length) continue;
+            const sfxFile = pool[si % pool.length];
+            const tPlace = Math.max(0, Number(pc.sec || 0) - Math.min(0.25, dur * 0.4));
+            const ins = await evalPpro(`MediaLabPPRO.insertMediaAtTime(${JSON.stringify(sfxFile)}, ${sfxTrack}, ${tPlace.toFixed(3)}, true, 0)`);
+            if (ins.ok) sfxAdded++;
+          }
+        } catch (se) {
+          toast(`تمت الانتقالات، لكن تعذّر إدراج جزء من الـ SFX: ${se.message}`, true);
+        }
+      }
+      toast(r.ok ? `✅ تم إضافة ${r.data.added} انتقال${sfxAdded ? ` + ${sfxAdded} صوت SFX على A${sfxTrack + 1}` : ""}${r.data.audioAdded ? ` + ${r.data.audioAdded} دمج صوت` : ""}${r.data.failed ? ` (${r.data.failed} تم تخطيه)` : ""}` : r.error, !r.ok);
     };
+
+    const btnAudioOnly = document.getElementById("btnApplyAudioTransitionsOnly");
+    if (btnAudioOnly) {
+      btnAudioOnly.onclick = async () => {
+        const audioTrack = Number(document.getElementById("selAudioTransTrack")?.value ?? -1);
+        const audioStyle = document.getElementById("selAudioTransStyle")?.value || "Constant Power";
+        const audioDur = Number(document.getElementById("numAudioTransDur")?.value || 0.4);
+        const cov = Number(document.getElementById("selTransCoverage")?.value || 1);
+        toast("جاري تطبيق دمج الصوت الناعم...");
+        const r = await evalPpro(`MediaLabPPRO.addAudioTransitionsBetweenCuts(${JSON.stringify(audioStyle)}, ${audioDur}, ${audioTrack}, ${cov})`);
+        toast(r.ok ? `✅ تم تطبيق ${r.data.added} انتقال صوت (${r.data.style})` : r.error, !r.ok);
+      };
+    }
 
     const btnRemAllTr = document.getElementById("btnRemoveAllTransitions");
     if (btnRemAllTr) {
@@ -3420,7 +3616,8 @@
       list.forEach((st, idx) => {
         const opt = document.createElement("option");
         opt.value = st.id;
-        opt.textContent = `#${st.index} ${st.name}`;
+        const colTag = st.collection === "classic" ? tr(" • كلاسيك"," • Classic") : (st.collection === "studio" ? tr(" • استوديو"," • Studio") : "");
+        opt.textContent = `#${idx + 1} ${st.name}${colTag}`;
         sel.appendChild(opt);
       });
       if (prev && list.some((x) => x.id === prev)) sel.value = prev;
@@ -3431,6 +3628,7 @@
     fillSelect("selHeadingStyle", allTitles, allTitles[0] ? allTitles[0].id : "");
     fillSelect("selGfxSyncHighlight", allHl, allHl[0].id);
     fillSelect("selGfxSyncHeading", allTitles, allTitles[0] ? allTitles[0].id : "");
+    if (typeof window.__mlRebuildCustomPools === "function") window.__mlRebuildCustomPools();
   }
 
   function syncGfxSrtBadge() {
@@ -3694,7 +3892,7 @@
     ML_CANCEL.reset();
     const cancelHlBtn = document.getElementById("btnCancelHighlights");
     if (cancelHlBtn) cancelHlBtn.style.display = "inline-block";
-    delivering=true;buttons.forEach(b=>b.disabled=true);
+    delivering=true;buttons.forEach(b=>{b.disabled=true;b.dataset.mlBusy="1";});
     try{
       const info=await refreshProjectInfo();
       if(!info.ok||!info.data.hasSequence)throw Error(tr("افتح سيكوانس في بريمير","Open a Premiere sequence"));
@@ -3717,7 +3915,7 @@
           const renderDur=origDur+(isTitle?getTitleHoldPadSec():GFX_HOLD_PAD_SEC);
           const renderFrames=Math.round(renderDur*fps);
           const tm=MLGraphics.defaultTiming(h.kind,origDur);
-          tm.D=renderDur;tm.I=Math.min(isTitle?.39:.16,origDur*.26);tm.O=0;
+          tm.D=renderDur;tm.I=Math.min(isTitle?.58:.32,origDur*.32);tm.O=0;
           const raw={text:h.text.trim(),sub:noSide?"":h.sub||"",noSide,font,position:h.position,scale:Number(gv(isTitle?"hlTitleScale":"hlCapScale"))||80};
           const out=path.join(getAssetsDir(isTitle?"Titles":"Highlights"),cacheName("hl_"+st.id,[raw,res,fps,renderFrames,tm],"mov"));
           plan[i].file=out;
@@ -3729,12 +3927,29 @@
       await Promise.all(Array.from({length:workerCount}, runWorker));
       const result=await evalPpro("MediaLabPPRO.placeOverlays("+JSON.stringify(plan)+","+JSON.stringify(checked.data.sequence)+")");
       if(!result.ok)throw Error(result.error);
-      const summary=tr("تم الإدراج","Inserted")+" · "+heads+" "+tr("عنوان","titles")+" · "+(jobs.length-heads)+" "+tr("كابشن","captions");
+      let hlSfxCount = 0;
+      const hlSfxChk = document.getElementById("chkHlSfx");
+      if (hlSfxChk && hlSfxChk.checked && typeof window.__mlEnsureSfx === "function") {
+        const sfxTrackIdx = Number(document.getElementById("selHlSfxTrack")?.value ?? 2);
+        const catPools = {};
+        for (let si = 0; si < jobs.length; si++) {
+          const j = jobs[si];
+          const cat = j.kind === "title" ? (si % 2 === 0 ? "impact" : "flash") : (si % 2 === 0 ? "shutter" : "soft");
+          if (!catPools[cat]) catPools[cat] = await window.__mlEnsureSfx(cat);
+          const pool = catPools[cat];
+          if (pool && pool.length) {
+            const sfxFile = pool[si % pool.length];
+            const ins = await evalPpro(`MediaLabPPRO.insertMediaAtTime(${JSON.stringify(sfxFile)}, ${sfxTrackIdx}, ${Math.max(0, j.start - 0.08).toFixed(3)}, true, 0)`);
+            if (ins && ins.ok) hlSfxCount++;
+          }
+        }
+      }
+      const summary=tr("تم الإدراج","Inserted")+" · "+heads+" "+tr("عنوان","titles")+" · "+(jobs.length-heads)+" "+tr("كابشن","captions")+(hlSfxCount?" · "+hlSfxCount+" SFX":"");
       progress(100,summary);toast(summary);
       return {total:jobs.length,headings:heads,highlights:jobs.length-heads};
     }catch(e){
       progress(0,e.message);throw e;
-    }finally{delivering=false;buttons.forEach(b=>b.disabled=false); if (cancelHlBtn) cancelHlBtn.style.display = "none";}
+    }finally{delivering=false;buttons.forEach(b=>{b.disabled=false;delete b.dataset.mlBusy;}); if (cancelHlBtn) cancelHlBtn.style.display = "none";}
   }
   function combineScript(items,words){
     const marks=MLTiming.scriptMarks(gv("txtVoiceScript"),words,getSelectedHighlightCategoriesV47());
@@ -3809,10 +4024,15 @@
       updateVoiceEngineUi();
       populateHighlightStyleSelect();
       renderHighlightList();updateSrtInfo();
-      for(const input of document.querySelectorAll(".ml-pool-box input")){
-        const entry=MLGraphics.byId(input.value);
-        if(entry)input.nextElementSibling.textContent="#"+entry.index+" "+entry.name;
-      }
+      document.querySelectorAll(".ml-pool-box").forEach((boxEl)=>{
+        boxEl.querySelectorAll("input").forEach((input, idx)=>{
+          const entry=MLGraphics.byId(input.value);
+          if(entry){
+            const colTag=entry.collection==="classic"?tr(" • كلاسيك"," • Classic"):(entry.collection==="studio"?tr(" • استوديو"," • Studio"):"");
+            input.nextElementSibling.textContent="#"+(idx+1)+" "+entry.name+colTag;
+          }
+        });
+      });
       for(const card of document.querySelectorAll("#gfxGrid .gfx-card")){
         const st=MLGraphics.byId(card.dataset.id);
         if(st)card.querySelector(".gfx-name").textContent="#"+st.index+" "+st.name;
@@ -4055,6 +4275,7 @@
           const tlRes = await evalPpro("MediaLabPPRO.getFirstMediaPathForSilence()");
           const tlPath = tlRes && tlRes.ok && tlRes.data && tlRes.data.mediaPath ? String(tlRes.data.mediaPath).trim() : "";
           if (!tlPath || !fs.existsSync(tlPath)) {
+            if (cancelVoiceBtn) cancelVoiceBtn.style.display = "none";
             return toast(tr("ضع ملف الفويس على التايملاين (أو اختر ملفاً من الجهاز) ثم أعد المحاولة", "Place your voiceover on the Premiere timeline (or choose a file) first"), true);
           }
           file = { path: tlPath, name: path.basename(tlPath) };
@@ -4158,8 +4379,8 @@
         if (window.cep && window.cep.fs && typeof window.cep.fs.showSaveDialogEx === "function") {
           const dlg = window.cep.fs.showSaveDialogEx(tr("حفظ ملف SRT", "Save SRT File"), defaultDir, ["srt"], defaultFile, "SRT Subtitle (*.srt)");
           if (dlg && dlg.err === 0) {
-            if (!dlg.data) return;
-            out = String(dlg.data);
+            if (!dlg.data || (Array.isArray(dlg.data) && !dlg.data.length)) return;
+            out = String(Array.isArray(dlg.data) ? dlg.data[0] : dlg.data);
             if (!/\.srt$/i.test(out)) out += ".srt";
           }
         }
@@ -4177,11 +4398,11 @@
 
     const btnSaveSrt = document.getElementById("btnSaveSrtFile");
     if (btnSaveSrt) btnSaveSrt.onclick = () => {
-      saveSrtWithPickerOrAuto("subtitles", document.getElementById("txtSrtContent").value.trim(), true);
+      window.saveSrtWithPickerOrAuto("subtitles", document.getElementById("txtSrtContent").value.trim(), true);
     };
     const btnQuickSaveSrt = document.getElementById("btnQuickSaveVoiceSrt");
     if (btnQuickSaveSrt) btnQuickSaveSrt.onclick = () => {
-      saveSrtWithPickerOrAuto("subtitles", document.getElementById("txtSrtContent").value.trim(), true);
+      window.saveSrtWithPickerOrAuto("subtitles", document.getElementById("txtSrtContent").value.trim(), true);
     };
 
     document.getElementById("txtVoiceScript").addEventListener("input",()=>{ML_HIGHLIGHTS=ML_HIGHLIGHTS.filter(h=>!/^(auto_|exact_|script_)/.test(h.id));renderHighlightList();});
@@ -4192,7 +4413,7 @@
         const act = resolveSequentialHighlightsV47(ML_HIGHLIGHTS.filter((h) => h.enabled && h.text && h.text.trim()), hlDur);
         if (!act.length) return "";
         const out = path.join(getAssetsDir("SRT"), `highlights_${Date.now()}.srt`);
-        fs.writeFileSync(out, "\uFEFF" + cuesToSrtStr(act), "utf8");
+        fs.writeFileSync(out, "\uFEFF" + buildSrt(act, 0), "utf8");
         return path.basename(out);
       } catch (_) { return ""; }
     }
@@ -4215,7 +4436,7 @@
       const cancelHlBtn = document.getElementById("btnCancelHighlights");
       if (cancelHlBtn) cancelHlBtn.style.display = "inline-block";
       try {
-        btnExtAi.disabled = true;
+        btnExtAi.disabled = true;btnExtAi.dataset.mlBusy="1";
         toast("جاري استخراج الكابشن المميز من النص...");
         ML_HIGHLIGHTS = await extractHighlightsWithGeminiAI(cues);
         renderHighlightList();
@@ -4226,7 +4447,7 @@
         if (ML_CANCEL.aborted) setHighlightProgressV35(0, "⛔ تم الإلغاء");
         toast(e.message, true);
       } finally {
-        btnExtAi.disabled = false;
+        btnExtAi.disabled = false;delete btnExtAi.dataset.mlBusy;
         if (cancelHlBtn) cancelHlBtn.style.display = "none";
       }
     };
@@ -4565,25 +4786,15 @@
   // =========================================================================
   let _cachedWorkingGeminiModel = "";
   let _cachedLiveGeminiModels = null;
+  let _cachedLiveGeminiKey = "";
 
   function normalizeGeminiModelV47(model) {
     const clean = String(model || "").trim().replace(/^models\//i, "");
-    const map = {
-      "gemini-2.0-flash": "gemini-3.5-flash-lite",
-      "gemini-2.0-flash-exp": "gemini-3.5-flash-lite",
-      "gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
-      "gemini-2.0-flash-thinking": "gemini-3.8-flash",
-      "gemini-1.5-flash": "gemini-3.5-flash-lite",
-      "gemini-1.5-pro": "gemini-3.8-flash",
-      "gemini-pro": "gemini-3.8-flash",
-      "gemini-2.5-flash": "gemini-3.5-flash-lite",
-      "gemini-2.5-pro": "gemini-3.8-flash"
-    };
-    return map[clean] || clean || "gemini-3.8-flash";
+    return clean || "gemini-flash-latest";
   }
 
   async function discoverLiveGeminiModels(apiKey) {
-    if (_cachedLiveGeminiModels && _cachedLiveGeminiModels.length) return _cachedLiveGeminiModels;
+    if (_cachedLiveGeminiKey===apiKey && _cachedLiveGeminiModels && _cachedLiveGeminiModels.length) return _cachedLiveGeminiModels;
     try {
       const r = await fetchBounded(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
       if (!r.ok) return [];
@@ -4605,6 +4816,7 @@
       };
       list.sort((a, b) => score(b) - score(a));
       _cachedLiveGeminiModels = list.slice(0, 8);
+      _cachedLiveGeminiKey=apiKey;
       return _cachedLiveGeminiModels;
     } catch (_) {
       return [];
@@ -4725,9 +4937,8 @@
     const modelLadder = [
       primaryModel ? normalizeGeminiModelV47(primaryModel) : "",
       _cachedWorkingGeminiModel,
-      "gemini-3.5-flash-lite",
-      "gemini-3.8-flash",
       "gemini-flash-latest",
+      "gemini-2.5-flash",
       "gemini-2.5-flash-lite"
     ].filter((v, i, a) => v && a.indexOf(v) === i);
 
@@ -4857,7 +5068,7 @@
       const cancelProofBtn = document.getElementById("btnCancelProof");
       if (cancelProofBtn) cancelProofBtn.style.display = "inline-block";
       pending=true;
-      buttons.forEach(b=>b.disabled=true);
+      buttons.forEach(b=>{b.disabled=true;b.dataset.mlBusy="1";});
       try{
         const before=currentTrack();
         if(!before.words.length){
@@ -4912,7 +5123,7 @@
         setProofreadProgressV35(100,label,true);
         toast(label,!!failed);
       }catch(e){toast(e.message,true);}
-      finally{pending=false;buttons.forEach(b=>b.disabled=false); if (cancelProofBtn) cancelProofBtn.style.display = "none";}
+      finally{pending=false;buttons.forEach(b=>{b.disabled=false;delete b.dataset.mlBusy;}); if (cancelProofBtn) cancelProofBtn.style.display = "none";}
     }
     undo.onclick=()=>{
       if(!proofUndo||box.value!==proofUndo.after)return toast("اتغير النص بعد التدقيق، التراجع ممكن يمسح تعديلاتك.",true);
@@ -5286,19 +5497,19 @@ ${clipsXml}
       if (typeof toast === "function") toast("إدراج الخلفية يعمل داخل Premiere Pro");
       return;
     }
-    const dur = Math.max(2, Math.min(60, Number(document.getElementById("numBgDur").value) || 6));
+    const dur = Math.max(4, Math.min(120, Number(document.getElementById("numBgDur").value) || 16));
     const track = Number(document.getElementById("selBgTrack").value) || 0;
     const fps = 24;
     const W = 1920, H = 1080;
     const frames = Math.round(dur * fps);
     const bar = document.getElementById("bgProgress");
     const bin = requireFfmpeg();
-    const out = path.join(getAssetsDir("Backgrounds"), cacheName("bg_"+bg.id,[frames,W,H,fps],"mp4"));
-    if (typeof toast === "function") toast(`⏳ جاري تجهيز الخلفية "${bg.name}" (${dur}ث)...`);
+    const out = path.join(getAssetsDir("Backgrounds"), cacheName("bg_loop_"+bg.id,[frames,W,H,fps],"mp4"));
+    if (typeof toast === "function") toast(`⏳ جاري تجهيز الخلفية المتصلة "${bg.name}" (${dur}ث)...`);
 
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const c2 = cv.getContext("2d", {willReadFrequently:true});
-    await encodeFrames(bin,out,cv,fps,frames,false,f => bg.draw(c2,W,H,f/fps),
+    await encodeFrames(bin,out,cv,fps,frames,false,f => bg.draw(c2,W,H,f/fps,dur),
       p => { if (bar) bar.style.width = Math.round(p*100) + "%"; });
     if (bar) bar.style.width = "100%";
     const res = await evalPpro(`MediaLabPPRO.importAndInsertMedia(${JSON.stringify(out)}, ${track}, true, false, ${frames/fps})`);
@@ -5829,10 +6040,10 @@ ${clipsXml}
       const actLbl = document.getElementById("photoActiveLabel");
       if (actLbl) {
         actLbl.textContent = loadedPhotos.length
-          ? `🎯 تظبيط الصورة #${activePhotoIdx + 1} من ${loadedPhotos.length} جوه الفريم (اضغط على أي صورة فوق لتبديلها)`
-          : "🎯 تظبيط الصورة جوه الفريم (أضف صورًا أولاً)";
+          ? tr(`🎯 تظبيط الصورة #${activePhotoIdx + 1} من ${loadedPhotos.length} جوه الفريم (اضغط على أي صورة فوق لتبديلها)`,`🎯 Adjust photo ${activePhotoIdx + 1} of ${loadedPhotos.length} (click a photo to change it)`)
+          : tr("🎯 تظبيط الصورة جوه الفريم (أضف صورًا أولاً)","🎯 Adjust photo framing (add photos first)");
       }
-      if (typeof syncUiButtonStates === "function") syncUiButtonStates();
+      if (typeof window.syncUiButtonStates === "function") window.syncUiButtonStates();
       if (!loadedPhotos.length) {
         bar.innerHTML = `<div class="photo-slot-empty">${tr("أضف صورًا أو الصقها باستخدام Ctrl+V — أو حدد كليب/صورة على التايملاين","Add photos or paste with Ctrl+V")}</div>`;
         return;
@@ -6145,7 +6356,7 @@ ${clipsXml}
         const insertSec = Number(vid.startSec);
         const srcTrack = Math.max(0, Number(vid.trackIndex) || 0);
         const res = Number.isFinite(insertSec) && vid.source === "timeline_selected"
-          ? await evalPpro(`MediaLabPPRO.replaceClipInPlace(${JSON.stringify(outMp4)}, ${srcTrack}, ${insertSec}, ${dur})`)
+          ? await evalPpro(`MediaLabPPRO.replaceClipInPlace(${JSON.stringify(outMp4)}, ${srcTrack}, ${insertSec}, ${dur}, ${JSON.stringify(vid)})`)
           : await evalPpro(`MediaLabPPRO.importAndInsertMedia(${JSON.stringify(outMp4)}, ${targetTrack}, true, false, ${dur})`);
         setTimeout(() => { if (bar) bar.style.width = "0%"; }, 1000);
         if (res && res.ok) toast(`✅ تم استبدال ${isStill ? "الصورة" : "الكليب"} بالقالب #${tpl.id} (${tpl.name}) في مكانه بنجاح!`);
@@ -6368,6 +6579,8 @@ ${clipsXml}
       if (modeSel.value === "custom" && !box.children.length) rebuild();
     };
     modeSel.addEventListener("change", syncOpen);
+    const prevRb = window.__mlRebuildCustomPools;
+    window.__mlRebuildCustomPools = () => { if (prevRb) prevRb(); rebuild(); syncOpen(); };
     window.addEventListener("load",()=>{rebuild();syncOpen();});
   }
 
@@ -6477,7 +6690,7 @@ ${clipsXml}
       const srtTxt = (document.getElementById("txtSrtContent")?.value || "").trim();
       const hasSrt = srtTxt.length > 0;
       const hasHl = Array.isArray(ML_HIGHLIGHTS) && ML_HIGHLIGHTS.length > 0;
-      const setDis = (id, dis) => { const el = document.getElementById(id); if (el) el.disabled = !!dis; };
+      const setDis = (id, dis) => { const el = document.getElementById(id); if (el && el.dataset.mlBusy !== "1") el.disabled = !!dis; };
       setDis("btnProofreadAi", !hasSrt);
       setDis("reviewFromProof", !hasSrt && !hasHl);
       setDis("btnImportSrt", !hasSrt);
@@ -6532,7 +6745,7 @@ ${clipsXml}
           }
           renderHighlightList();
           syncGfxSrtBadge();
-          if (typeof syncUiButtonStates === "function") syncUiButtonStates();
+          if (typeof window.syncUiButtonStates === "function") window.syncUiButtonStates();
           toast(`✅ تم رفع ${items.length} جملة كابشن مميز بنجاح! اختر القالب أو المجموعة واضغط إدراج.`);
           inpUp.value = "";
         };
@@ -6647,13 +6860,16 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language,scriptHint) {
     const rate=32000, frameBytes=640; // 20ms at 16kHz s16le
     const fullPcm=fs.readFileSync(pcm);
     const totalFrames=Math.floor(fullPcm.length/frameBytes);
-    const loudMask=new Uint8Array(totalFrames);
+    const loudMask=new Uint8Array(totalFrames), levels=new Float32Array(totalFrames);
+    let peak=0;
     for(let f=0;f<totalFrames;f++){
-      const off=f*frameBytes;
-      let sum=0, n=0;
-      for(let j=off;j<off+frameBytes;j+=4){ sum+=Math.abs(fullPcm.readInt16LE(j)); n++; }
-      if(n>0 && (sum/n)>=160) loudMask[f]=1; // ~ -46 dB speech threshold
+      const off=f*frameBytes;let sum=0,n=0;
+      for(let j=off;j<off+frameBytes;j+=4){sum+=Math.abs(fullPcm.readInt16LE(j));n++;}
+      levels[f]=sum/Math.max(1,n);peak=Math.max(peak,levels[f]);
     }
+    if(!peak)throw Error(tr("لا يوجد صوت في الملف","The file contains silence only"));
+    const threshold=Math.max(12,Math.min(160,peak*.035));
+    for(let f=0;f<totalFrames;f++)if(levels[f]>=threshold)loudMask[f]=1;
     const rawIslands=[];
     for(let f=0;f<totalFrames;){
       if(!loudMask[f]){ f++; continue; }
@@ -6671,7 +6887,7 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language,scriptHint) {
     // Atomic speech slices (sub-splitting any continuous speech > 120s at quietest 80ms)
     const atomicSlices=[];
     for(const [fa,fb] of mergedIslands){
-      if((fb-fa)<12) continue;
+      if((fb-fa)<2) continue;
       const padA=Math.max(0,(fa-2)*frameBytes);
       const padB=Math.min(length,(fb+3)*frameBytes);
       for(let pos=padA;pos<padB;){
@@ -6691,7 +6907,10 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language,scriptHint) {
         pos=end;
       }
     }
-    if(!atomicSlices.length && length>0) atomicSlices.push([0,Math.min(length,rate*120)]);
+    if(!atomicSlices.length && length>0){
+      // If speech is very quiet, process the entire input instead of truncating after 120s.
+      for(let pos=0;pos<length;pos+=rate*120)atomicSlices.push([pos,Math.min(length,pos+rate*120)]);
+    }
 
     // Pack multiple speech islands into ~120s super-chunks with 0.36s silence separator between islands
     const sepBytes=Math.round(0.36*rate); // 0.36s clean pause between packed islands
@@ -6740,24 +6959,14 @@ async function transcribeVoiceWithGroqV34(file,onStatus,language,scriptHint) {
           const raw=await send(new Blob([wav],{type:"audio/wav"}),"speech.wav",0,totalBytes/rate);
           const audio=new Int16Array(wav.buffer,wav.byteOffset+44,totalBytes/2);
           const refined=MLTiming.refineStarts(raw,audio,1/32768);
-          const mapToReal=(pt)=>{
-            for(const seg of mapSegs){
-              if(pt<=seg.pEnd+0.02){
-                const clamped=Math.max(seg.pStart,Math.min(seg.pEnd,pt));
-                return seg.rStart+(clamped-seg.pStart);
-              }
-            }
-            const last=mapSegs[mapSegs.length-1];
-            return last.rEnd;
-          };
-          results[idx]=refined.map(w=>{
-            const rs=mapToReal(w.start);
-            let re=mapToReal(w.end);
-            // Keep word inside the same speech island (never bridge across a real 5s timeline gap!)
-            const host=mapSegs.find(seg=>rs>=seg.rStart-0.02 && rs<=seg.rEnd+0.02);
-            if(host && re>host.rEnd) re=host.rEnd;
-            if(re<=rs) re=rs+0.06;
-            return {...w,start:rs,end:re};
+          results[idx]=refined.flatMap(w=>{
+            const host=mapSegs.find(seg=>w.start>=seg.pStart-.005 && w.start<seg.pEnd);
+            // A recognizer may emit words in an artificial separator. Ignore these.
+            if(!host)return [];
+            const rs=host.rStart+Math.max(0,w.start-host.pStart);
+            const re=host.rStart+Math.min(host.pEnd-host.pStart,w.end-host.pStart);
+            if(!(re>rs))return [];
+            return [{...w,start:rs,end:re}];
           });
           if(onStatus)onStatus("Groq • "+(++done)+"/"+superChunks.length);
         }catch(e){failure=e;}
@@ -6796,13 +7005,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function probeGeminiKey(key) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`;
+      const models=await discoverLiveGeminiModels(key);
+      const model=models.find(m=>/flash/i.test(m))||models[0]||"gemini-flash-latest";
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
       const res = await fetchBounded(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ contents: [{ parts: [{ text: "OK" }] }], generationConfig: { maxOutputTokens: 4 } })
       }, 15000);
-      if (res.ok) return "✅ شغال (صالح — gemini-3.5-flash-lite)";
+      if (res.ok) return "✅ شغال (صالح — "+model+")";
       let msg = "";
       try { const j = await res.json(); msg = j.error?.message || j.error?.status || ""; } catch (_) {}
       return classifyApiErr(res.status, msg);
@@ -7364,6 +7575,396 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
     window.__ML_UNLOCK_STOCK = toggleSources;
+  })();
+
+  /* === v1.0.40: SMART BLUR, ADAPTIVE SMART ZOOM, LOGO/CAPTION REMOVAL & CONTENT SAFETY === */
+  (function initSmartBlurTab() {
+    const $ = (id) => document.getElementById(id);
+    if (!$("tab-smartblur")) return;
+
+    const state = {
+      sourceType: null, // "premiere" | "local"
+      mediaPath: "",
+      clip: null,       // { trackIndex, startSec, endSec, durationSec, inPointSec, outPointSec, name }
+      drawMode: "logo", // "logo" | "caption"
+      logoBox: null,    // { x, y, w, h } normalized 0..1
+      captionBox: null, // { x, y, w, h } normalized 0..1
+      previewImg: null,
+      dragging: false,
+      dragStart: null,
+      activeProc: null, busy: false, duration: 0
+    };
+
+    const cv = $("sbPreviewCanvas");
+    const ctx = cv ? cv.getContext("2d") : null;
+
+    function setProgress(show, pct, msg) {
+      const wrap = $("sbProgressWrap");
+      if (!wrap) return;
+      wrap.style.display = show ? "block" : "none";
+      if ($("sbProgressBar")) $("sbProgressBar").style.width = `${Math.max(0, Math.min(100, pct || 0))}%`;
+      if ($("sbProgressPct")) $("sbProgressPct").textContent = `${Math.round(pct || 0)}%`;
+      if ($("sbProgressText") && msg) $("sbProgressText").textContent = msg;
+    }
+
+    function redrawCanvas() {
+      if (!ctx || !cv) return;
+      ctx.fillStyle = "#05070a";
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      if (state.previewImg) {
+        ctx.drawImage(state.previewImg, 0, 0, cv.width, cv.height);
+      } else {
+        ctx.fillStyle = "rgba(255,255,255,0.45)";
+        ctx.font = "12px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("معاينة الكادر ستظهر هنا بعد تحديد الكليب أو الفيديو", cv.width / 2, cv.height / 2);
+      }
+      const drawRect = (box, color, label) => {
+        if (!box) return;
+        const x = box.x * cv.width, y = box.y * cv.height, w = box.w * cv.width, h = box.h * cv.height;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, y, w, h);
+        ctx.fillStyle = color === "#22c55e" ? "rgba(34,197,94,0.18)" : "rgba(56,189,248,0.18)";
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = color;
+        ctx.font = "bold 10px sans-serif";
+        ctx.textAlign = "left";
+        ctx.fillText(label, x + 4, Math.max(12, y - 4));
+      };
+      drawRect(state.logoBox, "#22c55e", "LOGO");
+      drawRect(state.captionBox, "#38bdf8", "CAPTION");
+    }
+
+    function boxToStr(b) {
+      if (!b) return "";
+      return `${b.x.toFixed(4)},${b.y.toFixed(4)},${b.w.toFixed(4)},${b.h.toFixed(4)}`;
+    }
+
+    function runSmartBlurRunner(cmdArgs) {
+      return new Promise((resolve, reject) => {
+        if (!hasNode) return reject(new Error(tr("متاح داخل بريمير فقط","Available inside Premiere only")));
+        if (state.activeProc) return reject(new Error(tr("انتظر انتهاء المعالجة الحالية","Wait for the current operation to finish")));
+        const mcpDir = getMcpServerDir();
+        const runner = path.join(mcpDir, "smart-blur-runner.mjs");
+        if (!fs.existsSync(runner)) return reject(new Error("smart-blur-runner.mjs not found. Reinstall MediaLab."));
+        const child = cp.spawn(resolveBundledNodeBin(), [runner, ...cmdArgs, "--ffmpeg", requireFfmpeg()], { windowsHide: true, cwd: mcpDir });
+        state.activeProc = child;
+        let lastRes = null, lastErr = "", stderr = "", pending = "";
+        const line = raw => {
+          if (raw.startsWith("MLSB:PROGRESS:")) {
+            try {const p=JSON.parse(raw.slice("MLSB:PROGRESS:".length));setProgress(true,p.pct,p.msg);}catch(_){}
+          } else if (raw.startsWith("MLSB:RESULT:")) {
+            try {lastRes=JSON.parse(raw.slice("MLSB:RESULT:".length));}catch(_){}
+          } else if (raw.startsWith("MLSB:ERROR:")) {
+            try {lastErr=JSON.parse(raw.slice("MLSB:ERROR:".length)).error||lastErr;}catch(_){}
+          }
+        };
+        child.stdout.setEncoding("utf8"); child.stderr.setEncoding("utf8");
+        child.stdout.on("data", d => {pending+=d;const lines=pending.split(/\r?\n/);pending=lines.pop();lines.forEach(line);});
+        child.stderr.on("data", d => {stderr=(stderr+d).slice(-8192);});
+        child.on("error", err => { if(state.activeProc===child)state.activeProc=null; reject(err); });
+        child.on("close", code => {
+          line(pending);
+          if(state.activeProc===child)state.activeProc=null;
+          if(code===0&&lastRes&&lastRes.ok&&!child.mlCancelled)resolve(lastRes);
+          else reject(new Error(child.mlCancelled?tr("تم إلغاء المعالجة","Cancelled"):(lastErr||stderr.trim()||`Processing stopped (${code})`)));
+        });
+      });
+    }
+
+    function cancelActive() {
+      const proc=state.activeProc;
+      if (!proc) return;
+      proc.mlCancelled=true;
+      try {
+        if(process.platform==="win32")cp.execFile("taskkill.exe",["/PID",String(proc.pid),"/T","/F"],{windowsHide:true},()=>{});
+        else proc.kill("SIGTERM");
+      } catch (_) {}
+      setProgress(true,0,tr("جاري الإلغاء...","Cancelling..."));
+    }
+
+    async function loadPreviewFrame() {
+      if (!state.mediaPath) return;
+      let tmpJpg="";
+      try {
+        const pct = Number($("rngSbPreviewTime").value || 0) / 100;
+        const baseStart = state.clip ? state.clip.inPointSec : 0;
+        const segDur = state.clip ? state.clip.durationSec : state.duration;
+        const seekSec = baseStart + Math.max(0, Math.min(segDur * pct, segDur - .08));
+        tmpJpg = path.join(os.tmpdir(), `ml_sb_prev_${Date.now()}_${Math.random().toString(36).slice(2)}.jpg`);
+        await runSmartBlurRunner(["extract-frame", "--input", state.mediaPath, "--time", seekSec.toFixed(3), "--output", tmpJpg]);
+        const img = new Image();
+        await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error("Preview image decode failed"));img.src="data:image/jpeg;base64,"+fs.readFileSync(tmpJpg).toString("base64");});
+        const ratio=(img.naturalHeight||img.height)/(img.naturalWidth||img.width);
+        cv.height=Math.max(1,Math.round(cv.width*ratio));
+        state.previewImg=img;redrawCanvas();
+      } catch (e) {
+        toast(tr("تعذّر تحميل المعاينة: ","Preview failed: ")+e.message,true);
+      } finally {if(tmpJpg)try{fs.unlinkSync(tmpJpg);}catch(_){}}
+    }
+    function resetSource(){
+      state.logoBox=null;state.captionBox=null;state.previewImg=null;state.duration=0;redrawCanvas();
+    }
+    function busyWrap(handler){
+      return async function(...args){
+        if(state.busy)return;
+        if(!hasNode)return toast(tr("متاح داخل بريمير فقط","Available inside Premiere only"),true);
+        state.busy=true;
+        const controls=["btnSbLoadPremiere","inpSbLocalVideo","rngSbPreviewTime","btnSbAutoDetectLogo","btnSbRunLogo","btnSbRunSafety","btnSbScanMarkers","btnSbClearBoxes","btnSbDrawLogo","btnSbDrawCaption"].map($);
+        controls.forEach(el=>{if(el)el.disabled=true;});
+        try {await handler.apply(this,args);}catch(e){toast(e.message,true);}
+        finally{state.busy=false;controls.forEach(el=>{if(el)el.disabled=false;});setProgress(false,0,"");}
+      };
+    }
+
+    // Sub-tab switching (Logo/Caption vs Content Safety)
+    $("btnSbTabLogo").onclick = () => {
+      $("sbPaneLogo").style.display = "block";
+      $("sbPaneSafety").style.display = "none";
+      $("btnSbTabLogo").className = "btn btn-primary";
+      $("btnSbTabSafety").className = "btn btn-soft";
+    };
+    $("btnSbTabSafety").onclick = () => {
+      $("sbPaneLogo").style.display = "none";
+      $("sbPaneSafety").style.display = "block";
+      $("btnSbTabLogo").className = "btn btn-soft";
+      $("btnSbTabSafety").className = "btn btn-primary";
+    };
+
+    // Dynamic options visibility
+    $("selSbLogoMode").onchange = () => {
+      const m = $("selSbLogoMode").value;
+      $("sbZoomOpts").style.display = m === "adaptive-zoom" ? "block" : "none";
+      $("sbLogoExtraOpts").style.display = (m === "delogo-inpaint" || m === "blur" || m === "mosaic") ? "grid" : "none";
+      $("sbLetterboxOpts").style.display = m === "letterbox" ? "block" : "none";
+    };
+    $("rngSbMaxZoom").oninput = () => { $("valSbMaxZoom").textContent = $("rngSbMaxZoom").value + "%"; };
+    $("rngSbBarPct").oninput = () => { $("valSbBarPct").textContent = $("rngSbBarPct").value + "%"; };
+    $("rngSbSafetyStr").oninput = () => { $("valSbSafetyStr").textContent = $("rngSbSafetyStr").value; };
+    $("rngSbSafetySens").oninput = () => { $("valSbSafetySens").textContent = $("rngSbSafetySens").value + "%"; };
+    $("rngSbSafetyPad").oninput = () => { $("valSbSafetyPad").textContent = $("rngSbSafetyPad").value + "%"; };
+
+    // Drawing mode buttons
+    $("btnSbDrawLogo").onclick = () => { state.drawMode = "logo"; toast("ارسم بالماوس مربع الشعار (أخضر)"); };
+    $("btnSbDrawCaption").onclick = () => { state.drawMode = "caption"; toast("ارسم بالماوس منطقة قوالب الكابشن (أزرق)"); };
+    $("btnSbClearBoxes").onclick = () => { state.logoBox = null; state.captionBox = null; redrawCanvas(); };
+
+    // Canvas mouse drawing
+    if (cv) {
+      const toNorm = (e) => {
+        const r = cv.getBoundingClientRect();
+        return {
+          x: Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))),
+          y: Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height)))
+        };
+      };
+      cv.addEventListener("mousedown", (e) => {
+        if(state.busy||!state.previewImg)return;
+        state.dragging = true;
+        state.dragStart = toNorm(e);
+      });
+      window.addEventListener("mousemove", (e) => {
+        if (!state.dragging || !state.dragStart) return;
+        const cur = toNorm(e);
+        const box = {
+          x: Math.min(state.dragStart.x, cur.x),
+          y: Math.min(state.dragStart.y, cur.y),
+          w: Math.max(0.02, Math.abs(cur.x - state.dragStart.x)),
+          h: Math.max(0.02, Math.abs(cur.y - state.dragStart.y))
+        };
+        if (state.drawMode === "logo") state.logoBox = box;
+        else state.captionBox = box;
+        redrawCanvas();
+      });
+      window.addEventListener("mouseup", () => { state.dragging = false; });
+    }
+
+    // Load Premiere selected clip
+    $("btnSbLoadPremiere").onclick = async () => {
+      try {
+        const res = await evalPpro("MediaLabPPRO.getSelectedMediaItems()");
+        if (!res.ok || !res.data || !res.data.items || !res.data.items.length) {
+          return toast("حدّد كليب فيديو في تايم لاين بريمير أولاً.", true);
+        }
+        const cl = res.data.items.find(it=>it.source!=="project_bin" && it.mediaPath && fs.existsSync(it.mediaPath));
+        if(!cl)return toast(tr("حدد كليب فيديو على التايملاين","Select a timeline video clip"),true);
+        if(Math.abs((cl.outPointSec-cl.inPointSec)-cl.durationSec) > Math.max(.05,1/(cl.fps||30)))return toast(tr("الكليب معدّل السرعة؛ استخدم نسخة مصدّرة أولاً","Retimed clip: export a copy first"),true);
+        resetSource();
+        state.sourceType = "premiere";
+        state.mediaPath = cl.mediaPath;
+        state.clip = cl;
+        $("sbSourceInfo").textContent = `🎬 ${cl.name} (${cl.durationSec.toFixed(1)}s • V${cl.trackIndex + 1})`;
+        await loadPreviewFrame();
+      } catch (e) {
+        toast(e.message, true);
+      }
+    };
+
+    // Load local video file
+    $("inpSbLocalVideo").onchange = async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f || !f.path) return toast(tr("تعذر الوصول لمسار الملف","Cannot access local path"),true);
+      const probe=await runSmartBlurRunner(["probe-media","--input",f.path]);
+      resetSource();state.duration=probe.duration;
+      state.sourceType = "local";
+      state.mediaPath = f.path;
+      state.clip = null;
+      $("sbSourceInfo").textContent = `📁 ${f.name}`;
+      await loadPreviewFrame();
+    };
+
+    $("rngSbPreviewTime").onchange = loadPreviewFrame;
+
+    // Auto-detect static logo
+    $("btnSbAutoDetectLogo").onclick = async () => {
+      if (!state.mediaPath) return toast("حدّد كليب أو ملف فيديو أولاً.", true);
+      try {
+        setProgress(true, 10, "جاري فحص الزوايا لكشف الشعار الثابت...");
+        const args = ["detect-logo", "--input", state.mediaPath];
+        if (state.clip) args.push("--start", String(state.clip.inPointSec), "--duration", String(state.clip.durationSec));
+        const r = await runSmartBlurRunner(args);
+        setProgress(false, 0, "");
+        if (r.boxes && r.boxes.length) {
+          state.logoBox = r.boxes[0];
+          redrawCanvas();
+          toast("✅ تم كشف الشعار تلقائيًا — يمكنك تعديل المربع بالماوس لو حبيت.");
+        } else {
+          toast("لم يتم العثور على شعار ثابت واضح — ارسم عليه بالماوس مباشرة.");
+        }
+      } catch (e) {
+        setProgress(false, 0, "");
+        toast(e.message, true);
+      }
+    };
+
+    // Run Logo / Caption Removal / Adaptive Smart Zoom
+    $("btnSbRunLogo").onclick = async () => {
+      if (!state.mediaPath) return toast("حدّد كليب من بريمير أو فيديو من الجهاز أولاً.", true);
+      const mode = $("selSbLogoMode").value;
+      if (mode !== "letterbox" && !state.logoBox && !state.captionBox) {
+        return toast("ارسم مربع الشعار أو منطقة الكابشن على المعاينة (أو اضغط كشف الشعار تلقائيًا).", true);
+      }
+      await ensureFreshProjectDir();
+      const outDir = getAssetsDir("SmartBlur");
+      const outFile = path.join(outDir, `ML_SB_${mode}_${Date.now()}.mp4`);
+      const args = [];
+      if (mode === "letterbox") {
+        args.push("letterbox", "--bar-pct", $("rngSbBarPct").value);
+      } else if (mode === "adaptive-zoom") {
+        args.push("adaptive-zoom", "--max-zoom", $("rngSbMaxZoom").value);
+        if (state.logoBox) args.push("--logo-box", boxToStr(state.logoBox));
+        if (state.captionBox) args.push("--caption-box", boxToStr(state.captionBox));
+      } else if (mode === "delogo-inpaint" && state.logoBox && !state.captionBox && !$("chkSbTrackLogo").checked && !$("chkSbAutoSnap").checked) {
+        args.push("delogo-static", "--logo-box", boxToStr(state.logoBox));
+      } else {
+        const eff = mode === "delogo-inpaint" ? "inpaint" : mode;
+        args.push("remove-logo-caption", "--effect", eff);
+        if (state.logoBox) args.push("--logo-box", boxToStr(state.logoBox));
+        if (state.captionBox) args.push("--caption-box", boxToStr(state.captionBox));
+        if ($("chkSbTrackLogo").checked) args.push("--track-logo");
+        if ($("chkSbAutoSnap").checked) args.push("--auto-snap");
+      }
+      args.push("--input", state.mediaPath, "--output", outFile);
+      if (state.clip) args.push("--start", String(state.clip.inPointSec), "--duration", String(state.clip.durationSec));
+
+      try {
+        setProgress(true, 5, "جاري بدء المعالجة...");
+        await runSmartBlurRunner(args);
+        if (state.sourceType === "premiere" && state.clip) {
+          const rep = await evalPpro(`MediaLabPPRO.replaceClipInPlace(${JSON.stringify(outFile)}, ${state.clip.trackIndex}, ${state.clip.startSec}, ${state.clip.durationSec}, ${JSON.stringify(state.clip)})`);
+          if (!rep.ok) toast(`تم الحفظ في ${outFile} (تعذّر الاستبدال التلقائي: ${rep.error})`, true);
+          else toast("✅ تم تطبيق المعالجة واستبدال الكليب في بريمير بنجاح!");
+        } else {
+          toast(`✅ تم الحفظ بنجاح: ${path.basename(outFile)}`);
+        }
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        setProgress(false, 0, "");
+      }
+    };
+
+    // Run Content Safety Smart Blur
+    $("btnSbRunSafety").onclick = async () => {
+      if (!state.mediaPath) return toast("حدّد كليب من بريمير أو فيديو من الجهاز أولاً.", true);
+      await ensureFreshProjectDir();
+      const outDir = getAssetsDir("SmartBlur");
+      const outFile = path.join(outDir, `ML_SAFETY_${Date.now()}.mp4`);
+      const args = [
+        "content-safety",
+        "--input", state.mediaPath,
+        "--output", outFile,
+        "--level", $("selSbSafetyLevel").value,
+        "--effect", $("selSbSafetyEffect").value,
+        "--strength", $("rngSbSafetyStr").value,
+        "--sensitivity", (Number($("rngSbSafetySens").value) / 100).toFixed(2),
+        "--padding", (Number($("rngSbSafetyPad").value) / 100).toFixed(2)
+      ];
+      if (state.clip) args.push("--start", String(state.clip.inPointSec), "--duration", String(state.clip.durationSec));
+
+      try {
+        setProgress(true, 5, "جاري تشغيل محرك حماية المحتوى...");
+        const res = await runSmartBlurRunner(args);
+        if (state.sourceType === "premiere" && state.clip) {
+          const rep = await evalPpro(`MediaLabPPRO.replaceClipInPlace(${JSON.stringify(outFile)}, ${state.clip.trackIndex}, ${state.clip.startSec}, ${state.clip.durationSec}, ${JSON.stringify(state.clip)})`);
+          if (!rep.ok) toast(`تم الحفظ في ${outFile} (${rep.error})`, true);
+          else toast(`✅ تم تطبيق حماية المحتوى (${res.blurredFrames || 0} فريم) واستبدال الكليب في بريمير!`);
+        } else {
+          toast(`✅ تم الحفظ بنجاح: ${path.basename(outFile)}`);
+        }
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        setProgress(false, 0, "");
+      }
+    };
+
+    // Fast Scan & Add Premiere Markers
+    $("btnSbScanMarkers").onclick = async () => {
+      if (!state.mediaPath) return toast("حدّد كليب من بريمير أو فيديو أولاً.", true);
+      if(state.sourceType!=="premiere"||!state.clip)return toast(tr("حدد كليباً على التايملاين لإضافة العلامات","Select a timeline clip to add markers"),true);
+      const args = [
+        "scan-markers",
+        "--input", state.mediaPath,
+        "--level", $("selSbSafetyLevel").value,
+        "--sensitivity", (Number($("rngSbSafetySens").value) / 100).toFixed(2),
+        "--interval-sec", "1.0"
+      ];
+      if (state.clip) args.push("--start", String(state.clip.inPointSec), "--duration", String(state.clip.durationSec));
+
+      try {
+        setProgress(true, 5, "جاري الفحص السريع لرصد المشاهد...");
+        const res = await runSmartBlurRunner(args);
+        const list = res.markers || [];
+        if (!list.length) {
+          toast("✅ الفحص اكتمل — لم يتم رصد مشاهد تحتاج تمويه.");
+        } else {
+          const baseTimeline = state.clip ? state.clip.startSec : 0;
+          const info=await refreshProjectInfo();
+          if(state.clip.sequenceId && info?.data?.sequenceId && info.data.sequenceId!==state.clip.sequenceId)throw Error("Sequence changed");
+          let inserted=0;
+          for (const mk of list) {
+            const tSec = baseTimeline + Number(mk.startSec || 0);
+            const result=await evalPpro(`MediaLabPPRO.addMarker(${tSec.toFixed(2)}, "Content Safety", "Scene ${mk.startSec}s - ${mk.endSec}s", 1)`);
+            if(result.ok)inserted++;
+          }
+          toast(`📌 تم إضافة ${inserted} من ${list.length} علامة (Markers) على تايم لاين بريمير!`);
+        }
+      } catch (e) {
+        toast(e.message, true);
+      } finally {
+        setProgress(false, 0, "");
+      }
+    };
+
+    for(const id of ["btnSbLoadPremiere","btnSbAutoDetectLogo","btnSbRunLogo","btnSbRunSafety","btnSbScanMarkers"])$(id).onclick=busyWrap($(id).onclick);
+    $("inpSbLocalVideo").onchange=busyWrap($("inpSbLocalVideo").onchange);
+    $("rngSbPreviewTime").onchange=busyWrap(loadPreviewFrame);
+    $("selSbLogoMode").onchange();
+    $("btnSbCancelLogo").onclick = cancelActive;
+    $("btnSbCancelSafety").onclick = cancelActive;
+    redrawCanvas();
   })();
 
 })();

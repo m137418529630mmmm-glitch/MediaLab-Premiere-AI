@@ -14,7 +14,7 @@
     <div class="ml-topbar">
       <div class="ml-brand">
         <img src="./assets/medialab-logo.png" alt="MediaLab Publishing" />
-        <span class="ml-brand-badge">PPRO AI v1.0.35</span>
+        <span class="ml-brand-badge">PPRO AI v1.0.40</span>
       </div>
       <div class="ml-topbar-actions">
         <button type="button" id="switchLang" class="btn">EN</button>
@@ -22,7 +22,7 @@
           <span class="status-dot"></span>
           <span id="bridgeStatusText">Bridge Ready</span>
         </span>
-        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.35)">🔄</button>
+        <button id="btnCheckExtUpdate" class="btn btn-icon" title="فحص التحديثات (v1.0.40)">🔄</button>
         <button id="btnRefreshPpro" class="btn btn-icon" title="Refresh Premiere Project Info">↻</button>
         <button id="btnOpenSettings" class="btn btn-icon" title="Settings">⚙</button>
       </div>
@@ -38,6 +38,7 @@
       <button class="ml-tab" data-tab="srt" data-i18n="tab_srt">🎙 SRT</button>
       <button class="ml-tab" data-tab="lib" data-i18n="tab_lib">📚 مكتبتي</button>
       <button class="ml-tab" data-tab="media" data-i18n="tab_media">🌐 ميديا</button>
+      <button class="ml-tab" data-tab="smartblur" data-i18n="tab_smartblur">🛡️ التمويه الذكي</button>
     </nav>
   </header>
 
@@ -197,6 +198,7 @@
         <div class="form-row">
           <label class="ml-label" data-i18n="trans_coverage">Transition Placement</label>
           <select id="selTransCoverage">
+              <option value="titles">🎯 عند تقطيعات العناوين فقط (Title Cuts Only)</option>
               <option value="0.1">نسبة 10% من القصّات</option>
               <option value="0.2">نسبة 20% من القصّات</option>
               <option value="0.3">نسبة 30% من القصّات</option>
@@ -209,17 +211,65 @@
               <option value="1.0" selected>نسبة 100% من القصّات</option>
             </select>
         </div>
-        <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
-          <input type="checkbox" id="chkAudioFade" style="width:auto;" />
-          <span data-i18n="trans_audio_fade">Add audio crossfade too (Constant Power)</span>
-        </label>
-        <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:8px;">
+        <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
           <input type="checkbox" id="chkSafeNoHandles" style="width:auto;" />
-          <span data-i18n="trans_safe_cut">منع ظهور الأجزاء المقصوصة (Overlay شفاف فوق التقطيعة - بدون Handles)</span>
+          <span data-i18n="trans_safe_cut">عزل حافة القطع ومنع اللقطات الدخيلة (Smart Mirror Handles — بدون تقصير المدة)</span>
         </label>
+        <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;padding:7px;margin-bottom:8px;">
+          <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+            <input type="checkbox" id="chkTransSfx" style="width:auto;" />
+            <span>🎬 إضافة مؤثر صوتي سينمائي حقيقي حسب شكل الانتقال (Whoosh / Flash / Impact / Shutter)</span>
+          </label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <select id="selTransSfxTrack" style="flex:1;padding:4px 6px;">
+              <option value="1">تراك المؤثرات: A2</option>
+              <option value="2" selected>تراك المؤثرات: A3 (موصى به)</option>
+              <option value="3">تراك المؤثرات: A4</option>
+              <option value="4">تراك المؤثرات: A5</option>
+            </select>
+            <button type="button" id="btnOpenTransSfxDir" class="btn btn-soft" style="padding:4px 8px;font-size:11px;white-space:nowrap;" title="افتح مجلد أصوات الانتقالات لإضافة حزمة SFX خاصة بك">📂 مجلد الـ SFX</button>
+          </div>
+        </div>
         <div class="form-grid-2">
           <button id="btnAutoTransitions" class="btn btn-primary" data-i18n="trans_apply">Add Transitions Between Cuts</button>
           <button id="btnRemoveAllTransitions" class="btn btn-soft" data-i18n="trans_remove_all">🗑 مسح كل الانتقالات</button>
+        </div>
+
+        <div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+          <div style="font-weight:600;font-size:12px;margin-bottom:6px;">🔊 انتقالات الصوت (دمج ناعم للأصوات)</div>
+          <label class="ml-muted" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+            <input type="checkbox" id="chkAudioFade" style="width:auto;" />
+            <span data-i18n="trans_audio_fade">تطبيق انتقالات الصوت تلقائيًا مع انتقالات الفيديو</span>
+          </label>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label class="ml-label">تراك الصوت (Audio Track)</label>
+              <select id="selAudioTransTrack">
+                <option value="-1">كل تراكات الصوت (All)</option>
+                <option value="0" selected>A1</option>
+                <option value="1">A2</option>
+                <option value="2">A3</option>
+                <option value="3">A4</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label class="ml-label">نوع الدمج (Style)</label>
+              <select id="selAudioTransStyle">
+                <option value="Constant Power" selected>Constant Power (دمج ناعم)</option>
+                <option value="Constant Gain">Constant Gain (خطي)</option>
+                <option value="Exponential Fade">Exponential Fade (تدريجي)</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid-2" style="align-items:end;">
+            <div class="form-row">
+              <label class="ml-label">مدة دمج الصوت (ثانية)</label>
+              <input type="number" id="numAudioTransDur" value="0.4" min="0.05" max="3" step="0.05" />
+            </div>
+            <div class="form-row">
+              <button type="button" id="btnApplyAudioTransitionsOnly" class="btn btn-soft" style="width:100%;">🔊 دمج الصوت فقط</button>
+            </div>
+          </div>
         </div>
         <div class="ml-muted" style="margin-top:6px;">Works between touching clips on the same track (e.g. after cutting silences). Clips need spare handle frames for long transitions.</div>
       </div>
@@ -695,7 +745,19 @@
           </div>
         </div>
                 <div class="gfx-progress" style="margin:2px 0 6px;"><div id="hlProgress"></div></div>
-        <button id="btnApplyHighlights" class="btn btn-primary btn-full" >إدراج العناصر المحددة</button>
+        <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:6px;padding:6px 8px;margin-bottom:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <label class="ml-muted" style="display:flex;gap:6px;align-items:center;flex:1;margin:0;">
+              <input type="checkbox" id="chkHlSfx" style="width:auto;" />
+              <span>🔊 إضافة مؤثر صوتي سينمائي (SFX) مع كل كابشن وعنوان</span>
+            </label>
+            <select id="selHlSfxTrack" style="width:auto;padding:3px 6px;font-size:11px;">
+              <option value="1">A2</option>
+              <option value="2" selected>A3</option>
+              <option value="3">A4</option>
+              <option value="4">A5</option>
+            </select>
+          </div>
+          <button id="btnApplyHighlights" class="btn btn-primary btn-full" >إدراج العناصر المحددة</button>
 
         <div class="form-grid-3">
           <button id="btnExportHlSrt" type="button" class="btn">⬇ مميز SRT</button>
@@ -834,7 +896,7 @@
           <div class="form-grid-2">
             <div class="form-row">
               <label class="ml-label">مدة الخلفية (ثانية)</label>
-              <input type="number" id="numBgDur" value="6" min="2" max="60" step="1" />
+              <input type="number" id="numBgDur" value="16" min="4" max="120" step="1" />
             </div>
             <div class="form-row">
               <label class="ml-label">تراك الفيديو</label>
@@ -1205,6 +1267,143 @@
       </div>
     </section>
 
+
+    <!-- TAB: SMART BLUR, LOGO/CAPTION REMOVAL & CONTENT SAFETY (v1.0.40) -->
+    <section id="tab-smartblur" class="tab-pane">
+      <div class="ml-card">
+        <div class="ml-card-header">
+          <span class="ml-card-title">🛡️ التمويه الذكي وحماية المحتوى (Smart Blur)</span>
+          <span id="sbEnvBadge" class="ml-brand-badge">جاهز</span>
+        </div>
+
+        <!-- Source Picker (Premiere Selected Clip vs Local File) -->
+        <div class="form-grid-2" style="margin-bottom:8px;">
+          <button type="button" id="btnSbLoadPremiere" class="btn btn-soft">🎬 الكليب المحدد في بريمير</button>
+          <label class="btn" style="text-align:center;cursor:pointer;">
+            📁 اختيار فيديو من الجهاز
+            <input type="file" id="inpSbLocalVideo" accept="video/*" hidden />
+          </label>
+        </div>
+        <div id="sbSourceInfo" class="ml-muted" style="font-size:11px;margin-bottom:8px;">حدد كليب في تايم لاين بريمير أو اختر ملف فيديو للبدء.</div>
+
+        <!-- Two Completely Separated Sub-Sections -->
+        <div class="form-grid-2" style="margin-bottom:10px;">
+          <button type="button" id="btnSbTabLogo" class="btn btn-primary">🔲 إزالة الشعارات والنصوص</button>
+          <button type="button" id="btnSbTabSafety" class="btn btn-soft">🛡️ حماية المحتوى</button>
+        </div>
+
+        <!-- SUB-SECTION 1: LOGO & CAPTION REMOVAL + ADAPTIVE SMART ZOOM -->
+        <div id="sbPaneLogo">
+          <div style="background:#0d1117;border:1px solid rgba(255,255,255,0.12);border-radius:8px;padding:6px;margin-bottom:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-size:11px;">
+              <span class="ml-muted">ارسم بالماوس: <b style="color:#22c55e;">أخضر = شعار</b> • <b style="color:#38bdf8;">أزرق = كابشن</b></span>
+              <div style="display:flex;gap:4px;">
+                <button type="button" id="btnSbDrawLogo" class="btn btn-soft" style="padding:2px 7px;font-size:10.5px;border-color:#22c55e;">رسم الشعار</button>
+                <button type="button" id="btnSbDrawCaption" class="btn btn-soft" style="padding:2px 7px;font-size:10.5px;border-color:#38bdf8;">رسم الكابشن</button>
+                <button type="button" id="btnSbClearBoxes" class="btn" style="padding:2px 7px;font-size:10.5px;">مسح</button>
+              </div>
+            </div>
+            <canvas id="sbPreviewCanvas" width="384" height="216" style="width:100%;height:auto;display:block;border-radius:6px;background:#05070a;cursor:crosshair;"></canvas>
+            <div style="display:flex;gap:6px;align-items:center;margin-top:6px;">
+              <input type="range" id="rngSbPreviewTime" min="0" max="100" value="15" step="1" style="flex:1;" />
+              <button type="button" id="btnSbAutoDetectLogo" class="btn btn-soft" style="padding:3px 8px;font-size:10.5px;white-space:nowrap;">🔍 كشف الشعار تلقائيًا</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label class="ml-label">طريقة المعالجة (Processing Mode)</label>
+            <select id="selSbLogoMode">
+              <option value="adaptive-zoom" selected>الزوم التكيّفي الموّجه (Adaptive Smart Zoom — بدون أي بلور)</option>
+              <option value="delogo-inpaint">إزالة ذكية للشعار والنصوص (Delogo / Tight Inpaint)</option>
+              <option value="blur">تمويه ناعم بحواف مدمجة (Feathered Gaussian Blur)</option>
+              <option value="mosaic">تغطية مربعات (Mosaic / Pixelate)</option>
+              <option value="letterbox">أشرطة سينمائية (Cinematic Letterbox 2.35:1)</option>
+            </select>
+          </div>
+
+          <div id="sbZoomOpts" class="form-row">
+            <label class="ml-label"><span>أقصى نسبة زوم مسموحة (Max Zoom Cap)</span><span id="valSbMaxZoom">32%</span></label>
+            <input type="range" id="rngSbMaxZoom" min="10" max="45" value="32" step="1" />
+          </div>
+
+          <div id="sbLogoExtraOpts" class="form-grid-2" style="margin-bottom:8px;">
+            <label class="ml-muted" style="display:flex;gap:5px;align-items:center;font-size:11px;">
+              <input type="checkbox" id="chkSbTrackLogo" style="width:auto;" />
+              <span>تتبع شعار متحرك (Track)</span>
+            </label>
+            <label class="ml-muted" style="display:flex;gap:5px;align-items:center;font-size:11px;">
+              <input type="checkbox" id="chkSbAutoSnap" checked style="width:auto;" />
+              <span>تقليص تلقائي على قد الشعار</span>
+            </label>
+          </div>
+
+          <div id="sbLetterboxOpts" class="form-row" style="display:none;">
+            <label class="ml-label"><span>سُمك الشريط السينمائي</span><span id="valSbBarPct">12%</span></label>
+            <input type="range" id="rngSbBarPct" min="6" max="22" value="12" step="1" />
+          </div>
+
+          <div class="form-grid-2">
+            <button type="button" id="btnSbRunLogo" class="btn btn-primary">✨ تنفيذ وإدراج في بريمير</button>
+            <button type="button" id="btnSbCancelLogo" class="btn btn-soft">إلغاء</button>
+          </div>
+        </div>
+
+        <!-- SUB-SECTION 2: CONTENT SAFETY BLUR -->
+        <div id="sbPaneSafety" style="display:none;">
+          <div class="form-row">
+            <label class="ml-label">مستوى حماية المحتوى (Safety Profile)</label>
+            <select id="selSbSafetyLevel">
+              <option value="standard">قياسي (Standard)</option>
+              <option value="family" selected>بث عائلي (Family Safe)</option>
+              <option value="strict">حماية قصوى (Strict Safe)</option>
+            </select>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label class="ml-label">نمط التمويه (Blur Style)</label>
+              <select id="selSbSafetyEffect">
+                <option value="blur" selected>Gaussian Blur (ناعم)</option>
+                <option value="mosaic">Mosaic / Pixelate</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label class="ml-label"><span>قوة التمويه</span><span id="valSbSafetyStr">35</span></label>
+              <input type="range" id="rngSbSafetyStr" min="15" max="75" value="35" step="2" />
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label class="ml-label"><span>الحساسية (Sensitivity)</span><span id="valSbSafetySens">55%</span></label>
+              <input type="range" id="rngSbSafetySens" min="20" max="85" value="55" step="5" />
+            </div>
+            <div class="form-row">
+              <label class="ml-label"><span>هامش الأمان (Padding)</span><span id="valSbSafetyPad">15%</span></label>
+              <input type="range" id="rngSbSafetyPad" min="0" max="35" value="15" step="5" />
+            </div>
+          </div>
+
+          <div class="form-grid-2" style="margin-bottom:6px;">
+            <button type="button" id="btnSbRunSafety" class="btn btn-primary">🛡️ تطبيق التمويه الذكي</button>
+            <button type="button" id="btnSbScanMarkers" class="btn btn-soft">📌 فحص سريع (Markers)</button>
+          </div>
+          <button type="button" id="btnSbCancelSafety" class="btn" style="width:100%;">إلغاء العملية الجارية</button>
+          <div class="ml-muted" style="margin-top:6px;font-size:11px;">يعالج الكليب المقصوص فقط (In→Out) ويحافظ على الصوت الأصلي بدون إعادة ترميز (-c:a copy).</div>
+        </div>
+
+        <!-- Shared Progress Bar -->
+        <div id="sbProgressWrap" style="display:none;margin-top:8px;">
+          <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:3px;">
+            <span id="sbProgressText" class="ml-muted">جاري المعالجة...</span>
+            <span id="sbProgressPct" style="font-weight:600;">0%</span>
+          </div>
+          <div style="height:6px;background:rgba(255,255,255,0.1);border-radius:4px;overflow:hidden;">
+            <div id="sbProgressBar" style="height:100%;width:0%;background:#22c55e;transition:width .2s;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- SETTINGS MODAL -->
@@ -1321,7 +1520,7 @@
   </div>
 
   <div id="toast" class="ml-toast"></div>
-  <script src="./api-config.js?v=1.0.35"></script>
+  <script src="./api-config.js?v=1.0.40"></script>
   <script src="./timing.js"></script>
   <script src="./graphics-engine.js"></script>
   <script src="./transitions-engine.js"></script>
@@ -1329,6 +1528,6 @@
   <script src="./editorial.js"></script>
   <script src="./language.js"></script>
   <script src="./workspace.js"></script>
-  <script src="./app.js?v=1.0.35"></script>
+  <script src="./app.js?v=1.0.40"></script>
 </body>
 </html>

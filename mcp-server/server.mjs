@@ -378,7 +378,7 @@ async function probeVideoDurationSec(ffmpegBin, filePath) {
 function createMediaLabMcpServer() {
   const server = new McpServer({
     name: "medialab-premiere-ai",
-    version: "1.0.35"
+    version: "1.0.40"
   });
 
   server.tool(
@@ -1748,6 +1748,91 @@ registerRoot(RemotionRoot);
     }
   );
 
+
+  server.tool(
+    "separate_audio",
+    "AI AUDIO SEPARATION (OFFLINE): Remove narrator/vocals (keeping music + external SFX), attempt to isolate external/ambient SFX (music suppression is approximate), or isolate vocals only, then insert the clean audio track directly into Premiere Pro.",
+    {
+      mode: z.enum(["no_vocals", "sfx_only", "vocals_only"]).default("no_vocals").describe("no_vocals = remove narrator & keep music+SFX; sfx_only = remove narrator and suppress tonal music (approximate, may retain music or affect SFX); vocals_only = keep narrator only"),
+      inputPath: z.string().optional().describe("Optional absolute path to video/audio file. If omitted, automatically uses the currently selected clip in Premiere Pro."),
+      audioTrackIndex: z.number().int().min(0).max(12).default(1).describe("Target Premiere audio track index (0=A1, 1=A2 default so original A1 stays safe)"),
+      musicStrength: z.number().min(0.25).max(0.95).default(0.75).describe("Music suppression strength when mode='sfx_only' (0.25 to 0.95)"),
+      insertIntoTimeline: z.boolean().default(true).describe("Insert resulting clean audio clip into Premiere timeline automatically")
+    },
+    async (args) => {
+      try {
+        let mediaPath = args.inputPath || "";
+        let startSec = 0, durSec = 0, timelineStartSec = 0, sequenceId = "";
+        if (!mediaPath) {
+          const sel = await callPremiere("get_selected_media_items", {includeAudio:true});
+          const items = sel?.data?.items || sel?.items || [];
+          if (!items.length) {
+            return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: "No clip selected in Premiere Pro and no inputPath provided." }) }] };
+          }
+          const cl = items.find(x=>x.kind==="audio" && x.source==="timeline_selected") || items.find(x=>x.source!=="project_bin");
+          if(!cl)throw new Error("Select a timeline clip or supply an inputPath.");
+          sequenceId=cl.sequenceId||"";
+          if(Math.abs((Number(cl.outPointSec)-Number(cl.inPointSec))-Number(cl.durationSec))>.08)throw new Error("Retimed clip: export a copy first.");
+          mediaPath = cl.mediaPath;
+          startSec = Number(cl.inPointSec || 0);
+          durSec = Number(cl.durationSec || 0);
+          timelineStartSec = Number(cl.startSec || 0);
+        }
+        if(!mediaPath || !fs.existsSync(mediaPath) || !fs.statSync(mediaPath).isFile()) throw new Error("Input media not found.");
+        const outDir = path.join((await resolveMcpExchangeDirs()).outputDir, "AudioSeparated");
+        fs.mkdirSync(outDir, { recursive: true });
+        const outFile = path.join(outDir, `ML_AUDIO_${args.mode}_${Date.now()}.wav`);
+        const runner = path.join(__dirname, "smart-blur-runner.mjs");
+        const runArgs = [
+          runner, "separate-audio",
+          "--input", mediaPath,
+          "--output", outFile,
+          "--mode", args.mode,
+          "--music-strength", String(args.musicStrength ?? 0.75),
+          "--ffmpeg", process.env.FFMPEG_PATH || resolveFfmpegBin()
+        ];
+        if (startSec > 0) runArgs.push("--start", String(startSec));
+        if (durSec > 0) runArgs.push("--duration", String(durSec));
+
+        await new Promise((resolve, reject) => {
+          const child = spawn(process.execPath, runArgs, { windowsHide: true });
+          let errText = "";
+          child.stderr.on("data", (d) => { errText += d.toString(); });
+          child.stdout.on("data", (d) => {
+            for (const line of d.toString().split(/\r?\n/)) {
+              if (line.startsWith("MLSB:ERROR:")) {
+                try { errText = JSON.parse(line.slice("MLSB:ERROR:".length)).error || errText; } catch (_) {}
+              }
+            }
+          });
+          child.on("error", reject);
+          child.on("close", (code) => code === 0 ? resolve() : reject(new Error(errText.trim() || `Audio separation failed (${code})`)));
+        });
+
+        if(!fs.existsSync(outFile)||fs.statSync(outFile).size===0)throw new Error("Audio separation produced no output.");
+        let insertRes = null;
+        if (args.insertIntoTimeline !== false) {
+          if(sequenceId){const info=await callPremiere("get_timeline_info");if(info?.data?.sequenceId!==sequenceId)throw new Error("Sequence changed. Rendered file kept at "+outFile);}
+          insertRes = await callPremiere("insert_media_at_time", {
+            filePath: outFile,
+            trackIndex: args.audioTrackIndex ?? 1,
+            timeSec: timelineStartSec,
+            isAudioOnly: true,
+            durationHint: durSec || undefined
+          });
+        }
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({ ok: !insertRes || insertRes.ok === true, mode: args.mode, outputFile: outFile, timelineStartSec, inserted: insertRes }, null, 2)
+          }]
+        };
+      } catch (e) {
+        return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: e.message || String(e) }) }] };
+      }
+    }
+  );
+
   return server;
 }
 
@@ -1790,7 +1875,7 @@ if (isHttp) {
       } catch (_) {}
       res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({
-        ok: true, service: "MediaLab Premiere MCP", version: "1.0.35",
+        ok: true, service: "MediaLab Premiere MCP", version: "1.0.40",
         bridgeReachable: bridgeOk
       }));
       return;
