@@ -2278,7 +2278,7 @@
   const movieCache=new Map(),renderSession=Date.now().toString(36);
   function cacheName(label,parts,ext){
     const ac = (getSettings().alphaCodec || "qpng");
-    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.40-exact-"+ac,...parts])).digest("hex").slice(0,24);
+    const base=label+"_"+crypto.createHash("sha256").update(JSON.stringify(["1.0.41-exact-"+ac,...parts])).digest("hex").slice(0,24);
     return base+"_"+renderSession+"."+ext;
   }
   function fingerprint(p){
@@ -2636,7 +2636,7 @@
     const _btnExtUpd = document.getElementById("btnCheckExtUpdate");
     if (_btnExtUpd) {
       _btnExtUpd.onclick = async () => {
-        const CUR_VER = "1.0.40";
+        const CUR_VER = "1.0.41";
         toast("⏳ جاري فحص التحديثات...");
         try {
           const resp = await fetchBounded("https://api.github.com/repos/m137418529630mmmm-glitch/MediaLab-Premiere-AI/releases/latest", {
@@ -7577,7 +7577,7 @@ document.addEventListener("DOMContentLoaded", () => {
     window.__ML_UNLOCK_STOCK = toggleSources;
   })();
 
-  /* === v1.0.40: SMART BLUR, ADAPTIVE SMART ZOOM, LOGO/CAPTION REMOVAL & CONTENT SAFETY === */
+  /* === v1.0.41: SMART BLUR, ADAPTIVE SMART ZOOM, LOGO/CAPTION REMOVAL & CONTENT SAFETY === */
   (function initSmartBlurTab() {
     const $ = (id) => document.getElementById(id);
     if (!$("tab-smartblur")) return;

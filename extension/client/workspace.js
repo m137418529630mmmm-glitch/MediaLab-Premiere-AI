@@ -11,7 +11,7 @@ const tasks=[
  ["photos","lib",-1,"قوالب صور وفيديوهات","Photo & Video layouts","صور فيديو ألبوم collage video"],
  ["background","lib",-1,"الخلفيات","Backgrounds","خلفية متحركة loop"],
  ["transition","lib",-1,"انتقالات شفافة","Overlay transitions","wipe cuts"],
- ["cuts","fx",0,"انتقالات بريمير","Premiere transitions","filmimpact premiere"],
+ ["cuts","fx",[0,2],"الانتقالات وتحريك الصور","Transitions & Motion","filmimpact premiere تحريك الصور زوم تلقائي zoom"],
  ["focus","fx",1,"زوم ذكي","Smart zoom","تكبير zoom focus"],
  ["motion","fx",2,"تحريك الصور","Photo motion","زوم تلقائي zoom"],
  ["effects","fx",3,"المؤثرات والألوان","Effects & looks","lumetri color blur"],
@@ -50,8 +50,9 @@ function go(id){
  $("task").value=current;document.body.dataset.tool=current;
  document.querySelector('.ml-tab[data-tab="'+task[1]+'"]').click();
  const pane=$("tab-"+task[1]);
+ const shownCards=Array.isArray(task[2])?task[2]:(task[2]>=0?[task[2]]:null);
  for(const [i,card] of all(":scope>.ml-card",pane).entries()){
-   card.classList.toggle("offtask",task[2]>=0&&task[2]!==i);
+   card.classList.toggle("offtask",shownCards!==null&&!shownCards.includes(i));
  }
  if(task[1]==="lib"){
    if(id!=="library")window.mlLibrary(id);
@@ -63,7 +64,8 @@ function go(id){
    $("cardExtStockBridge").style.display=id==="downloads"?"block":"none";
    $("mediaStockPane").lastElementChild.classList.toggle("offtask",id==="downloads");
  }
- for(const b of all("#shortcuts button"))b.classList.toggle("on",b.dataset.key===id);
+ const activeKey=id==="motion"?"cuts":id;
+ for(const b of all("#shortcuts button"))b.classList.toggle("on",b.dataset.key===activeKey);
  if(id==="highlights"&&window.mlSamples)window.mlSamples();
  document.querySelector(".ml-main").scrollTop=0;pane.scrollTop=0;
 }
@@ -88,7 +90,7 @@ window.mlLanguage=lang=>{
  for(const t of visTasks)$("task").add(new Option(title(t),t[0]));
  $("task").value=current;
  $("shortcuts").innerHTML="";
- for(const [key,ar,en] of [["voice","التفريغ","Voice"],["proof","التدقيق","Proof"],["highlights","المميز","Highlights"],["titles","العناوين","Titles"],["photos","الصور","Photos"],["motion","تحريك الصور","Motion"],["cuts","الانتقالات","Transitions"],["smartblur","التمويه الذكي","Smart Blur"],["stock","بحث الوسائط","Stock"],["library","المكتبة","Library"]]){
+ for(const [key,ar,en] of [["voice","التفريغ","Voice"],["proof","التدقيق","Proof"],["highlights","المميز","Highlights"],["titles","العناوين","Titles"],["photos","الصور","Photos"],["cuts","الانتقالات","Transitions"],["smartblur","التمويه الذكي","Smart Blur"],["stock","بحث الوسائط","Stock"],["library","المكتبة","Library"]]){
    const b=document.createElement("button");b.textContent=trans(ar,en);b.dataset.key=key;b.onclick=()=>go(key);b.className=key===current?"on":"";$("shortcuts").appendChild(b);
  }
  $("taskQuery").placeholder=trans("ابحث عن أداة","Find a tool");

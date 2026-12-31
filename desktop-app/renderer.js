@@ -439,22 +439,6 @@
     }
   });
 
-  document.getElementById("btnQuickPatchExt").addEventListener("click", async () => {
-    const btn = document.getElementById("btnQuickPatchExt");
-    btn.disabled = true;
-    updMsg.textContent = t("upd_patching");
-    const res = await api.quickUpdateExtension();
-    btn.disabled = false;
-    if (res.ok) {
-      updMsg.textContent = res.message;
-      showToast(res.message);
-      refreshStatus();
-    } else {
-      updMsg.textContent = "❌ " + res.error;
-      showToast("❌ " + res.error);
-    }
-  });
-
   document.getElementById("btnCheckUpdates").addEventListener("click", async () => {
     updMsg.textContent = t("upd_checking");
     await api.checkUpdates();

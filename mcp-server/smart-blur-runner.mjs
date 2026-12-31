@@ -94,36 +94,162 @@ function requireResult(state, output) {
   return state.result;
 }
 
+function getPortablePythonPath(baseDir) {
+  return process.platform === "win32"
+    ? path.join(baseDir, "python", "python.exe")
+    : path.join(baseDir, "python", "bin", "python3");
+}
+
+function testPythonBinary(bin, prefix = []) {
+  try {
+    if (process.platform === "win32" && /\\WindowsApps\\/i.test(bin)) return false;
+    const r = cp.spawnSync(bin, [...prefix, "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"], {
+      encoding: "utf8", windowsHide: true, timeout: 5000
+    });
+    if (r.status === 0) {
+      const m = String(r.stdout || "").trim().match(/^3\s+(\d+)/);
+      if (m && Number(m[1]) >= 9) return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 function findSystemPython() {
+  const baseDir = getRuntimeBaseDir();
+  const portablePy = getPortablePythonPath(baseDir);
+  if (fs.existsSync(portablePy) && testPythonBinary(portablePy)) {
+    return { bin: portablePy, prefix: [], portable: true };
+  }
   const cands = process.platform === "win32"
     ? [["py", ["-3"]], ["python", []], ["python3", []]]
     : [["python3", []], ["python", []]];
+  if (process.platform === "win32") {
+    const roots = [
+      path.join(process.env.LOCALAPPDATA || "", "Programs", "Python"),
+      path.join(process.env.ProgramFiles || "C:\\Program Files", ""),
+      "C:\\"
+    ].filter(Boolean);
+    for (const root of roots) {
+      try {
+        if (!fs.existsSync(root)) continue;
+        const dirs = fs.readdirSync(root).filter((d) => /^Python3(9|1[0-4])$/i.test(d)).sort().reverse();
+        for (const d of dirs) {
+          const exe = path.join(root, d, "python.exe");
+          if (fs.existsSync(exe)) cands.push([exe, []]);
+        }
+      } catch (_) {}
+    }
+  }
   for (const [bin, prefix] of cands) {
-    try {
-      const r = cp.spawnSync(bin, [...prefix, "--version"], { encoding: "utf8", windowsHide: true, timeout: 4000 });
-      if (r.status === 0 && /Python 3\./i.test((r.stdout || "") + (r.stderr || ""))) {
-        return { bin, prefix };
-      }
-    } catch (_) {}
+    if (testPythonBinary(bin, prefix)) return { bin, prefix, portable: false };
   }
   return null;
+}
+
+async function ensurePortablePython(baseDir) {
+  const portablePy = getPortablePythonPath(baseDir);
+  if (fs.existsSync(portablePy) && testPythonBinary(portablePy)) return portablePy;
+
+  fs.mkdirSync(baseDir, { recursive: true });
+  progress(2, "جاري تجهيز محرك Python المحمول تلقائيًا لأول مرة (بدون تثبيت يدوي)...");
+
+  const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+  let targetTriple = "x86_64-pc-windows-msvc";
+  if (process.platform === "win32") targetTriple = `${arch}-pc-windows-msvc`;
+  else if (process.platform === "darwin") targetTriple = `${arch}-apple-darwin`;
+  else targetTriple = `${arch}-unknown-linux-gnu`;
+
+  let downloadUrl = "";
+  try {
+    const apiRes = await fetch("https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest", {
+      headers: { "User-Agent": "MediaLab-AI-Studio", "Accept": "application/vnd.github+json" }
+    });
+    if (apiRes.ok) {
+      const rel = await apiRes.json();
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const pick = (verRe) => assets.find((a) =>
+        verRe.test(a.name) && a.name.includes(targetTriple) && a.name.endsWith("-install_only.tar.gz")
+      );
+      const found = pick(/^cpython-3\.11\./) || pick(/^cpython-3\.12\./) || pick(/^cpython-3\.10\./);
+      if (found && found.browser_download_url) downloadUrl = found.browser_download_url;
+    }
+  } catch (_) {}
+
+  if (!downloadUrl && process.platform === "win32" && arch === "x86_64") {
+    downloadUrl = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.11.18%2B20261215-x86_64-pc-windows-msvc-install_only.tar.gz";
+  }
+  if (!downloadUrl) {
+    throw new Error("تعذّر الوصول لرابط تحميل Python المحمول تلقائيًا. تأكد من اتصال الإنترنت أو ثبّت Python 3.11.");
+  }
+
+  const tmpTar = path.join(baseDir, `py_portable_${Date.now()}.tar.gz`);
+  const stageDir = path.join(baseDir, `py_stage_${Date.now()}`);
+  try {
+    progress(3, "جاري تحميل محرك Python المحمول (~18 MB) لأول مرة...");
+    const resp = await fetch(downloadUrl, { headers: { "User-Agent": "MediaLab-AI-Studio" } });
+    if (!resp.ok) throw new Error(`فشل تحميل محرك Python المحمول (HTTP ${resp.status}).`);
+    const total = Number(resp.headers.get("content-length") || 0);
+    const ws = fs.createWriteStream(tmpTar);
+    let received = 0, lastPct = 3;
+    for await (const chunk of resp.body) {
+      ws.write(chunk);
+      received += chunk.length;
+      if (total > 0) {
+        const pNow = 3 + Math.min(3, Math.floor((received / total) * 3));
+        if (pNow > lastPct) {
+          lastPct = pNow;
+          progress(pNow, `جاري تحميل محرك Python المحمول (${Math.round((received / total) * 100)}%)...`);
+        }
+      }
+    }
+    await new Promise((res, rej) => { ws.on("finish", res); ws.on("error", rej); ws.end(); });
+
+    progress(6, "جاري فك ضغط محرك Python المحمول...");
+    fs.mkdirSync(stageDir, { recursive: true });
+    await runProcess("tar", ["-xzf", tmpTar, "-C", stageDir]);
+
+    const extractedRoot = path.join(stageDir, "python");
+    const targetRoot = path.join(baseDir, "python");
+    if (!fs.existsSync(extractedRoot)) throw new Error("فشل فك ضغط محرك Python المحمول.");
+    if (fs.existsSync(targetRoot)) fs.rmSync(targetRoot, { recursive: true, force: true });
+    fs.renameSync(extractedRoot, targetRoot);
+
+    if (!fs.existsSync(portablePy) || !testPythonBinary(portablePy)) {
+      throw new Error("محرك Python المحمول لم يعمل بشكل صحيح بعد فك الضغط.");
+    }
+    return portablePy;
+  } finally {
+    try { if (fs.existsSync(tmpTar)) fs.unlinkSync(tmpTar); } catch (_) {}
+    try { if (fs.existsSync(stageDir)) fs.rmSync(stageDir, { recursive: true, force: true }); } catch (_) {}
+  }
 }
 
 async function ensurePythonEnv(needOnnx = false, needAudioSep = false) {
   const baseDir = getRuntimeBaseDir();
   const venvDir = path.join(baseDir, "venv");
-  const venvPy = process.platform === "win32"
+  let venvPy = process.platform === "win32"
     ? path.join(venvDir, "Scripts", "python.exe")
     : path.join(venvDir, "bin", "python");
 
-  if (!fs.existsSync(venvPy)) {
+  const portablePy = getPortablePythonPath(baseDir);
+  if (fs.existsSync(portablePy) && testPythonBinary(portablePy)) {
+    venvPy = portablePy;
+  } else if (!fs.existsSync(venvPy)) {
     const sysPy = findSystemPython();
-    if (!sysPy) {
-      throw new Error("Python 3 غير مثبت على الجهاز. ثبّت Python 3.10+ من python.org ثم أعد المحاولة.");
+    if (sysPy && !sysPy.portable) {
+      fs.mkdirSync(baseDir, { recursive: true });
+      progress(4, "جاري إنشاء بيئة Python المحلية لأول مرة...");
+      try {
+        await runProcess(sysPy.bin, [...sysPy.prefix, "-m", "venv", venvDir]);
+      } catch (_) {
+        // Fallback to auto-downloaded portable Python if system venv module is missing
+        venvPy = await ensurePortablePython(baseDir);
+      }
+    } else if (sysPy && sysPy.portable) {
+      venvPy = sysPy.bin;
+    } else {
+      venvPy = await ensurePortablePython(baseDir);
     }
-    fs.mkdirSync(baseDir, { recursive: true });
-    progress(4, "جاري إنشاء بيئة Python المحلية لأول مرة...");
-    await runProcess(sysPy.bin, [...sysPy.prefix, "-m", "venv", venvDir]);
   }
 
   // Check required packages
